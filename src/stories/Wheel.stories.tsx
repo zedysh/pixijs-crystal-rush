@@ -1,0 +1,68 @@
+// A live PixiJS story: the wheel on its own stage, spinning to any number you pick in Controls.
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { useEffect, useRef } from 'react';
+import { Application } from 'pixi.js';
+import { Wheel } from '../game/scene/Wheel';
+import { installBitmapFont, FONT_DISPLAY } from '../game/scene/textures';
+
+interface Args { number: number; spinMs: number; strikes: string; size: number }
+
+function WheelStage({ number, spinMs, strikes, size }: Args) {
+  const host = useRef<HTMLDivElement>(null);
+  const wheelRef = useRef<Wheel | null>(null);
+  const strikesRef = useRef(strikes);
+  strikesRef.current = strikes;
+  const applyStrikes = (w: Wheel, value: string) => {
+    const list = value.split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+      const [n, m] = s.split(':').map(Number);
+      return { number: n, mult: m || 50 };
+    });
+    w.setStrikes(list);
+    list.forEach((_, i) => w.revealMarker(i));
+  };
+
+  useEffect(() => {
+    const app = new Application();
+    let wheel: Wheel | null = null;
+    const ready = (async () => {
+      await app.init({ width: size, height: size, antialias: true, backgroundAlpha: 0, autoDensity: true, resolution: Math.min(devicePixelRatio, 2) });
+      await document.fonts.load(`600 20px "${FONT_DISPLAY}"`);
+      installBitmapFont();
+      host.current?.appendChild(app.canvas);
+      wheel = new Wheel();
+      wheel.position.set(size / 2, size / 2);
+      wheel.scale.set((size / 2 - 8) / Wheel.DESIGN_RADIUS);
+      app.stage.addChild(wheel);
+      app.ticker.add(() => wheel!.update());
+      wheelRef.current = wheel;
+      applyStrikes(wheel, strikesRef.current);
+    })();
+    return () => { ready.then(() => app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true })); };
+  }, [size]);
+
+  useEffect(() => {
+    if (wheelRef.current) applyStrikes(wheelRef.current, strikes);
+  }, [strikes]);
+
+  return (
+    <div>
+      <div ref={host} style={{ width: size, height: size }} />
+      <button className="ctl" style={{ marginTop: 12 }} onClick={() => { wheelRef.current?.resetBall(); void wheelRef.current?.spinTo(number, spinMs); }}>
+        Spin to {number}
+      </button>
+    </div>
+  );
+}
+
+const meta: Meta<Args> = {
+  title: 'Crystal Rush/Wheel (PixiJS)',
+  render: (args) => <WheelStage {...args} />,
+  argTypes: {
+    number: { control: { type: 'range', min: 0, max: 36, step: 1 } },
+    spinMs: { control: { type: 'range', min: 1500, max: 8000, step: 100 } },
+    size: { control: { type: 'range', min: 240, max: 560, step: 20 } },
+  },
+};
+export default meta;
+
+export const Spin: StoryObj<Args> = { args: { number: 17, spinMs: 5600, strikes: '17:250, 4:50, 32:100', size: 420 } };

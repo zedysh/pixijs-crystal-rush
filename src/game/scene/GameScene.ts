@@ -1,0 +1,316 @@
+// The Pixi side of the game: owns the Application, every layer, layout and the presentation
+// sequences the controller calls (strikes, spin, result, payout).
+import { Application, Assets, Container, FillGradient, Graphics, Sprite, type Renderer } from 'pixi.js';
+import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { GlowFilter } from 'pixi-filters/glow';
+import gsap from 'gsap';
+import { type BetKey, type Bets, PALETTE, TIMING } from '../constants';
+import type { Strike } from '../protocol';
+import { sfx } from '../audio';
+import { type Layout, computeLayout } from './layout';
+import { Lightning, Particles } from './Effects';
+import { Table } from './Table';
+import { Wheel } from './Wheel';
+import { WinBanner, type Tier } from './WinBanner';
+import { FONT_DISPLAY, FONT_UI, type GameTextures, createTextures, installBitmapFont } from './textures';
+
+const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export interface SceneCallbacks {
+  onSpotTap: (key: BetKey, global: { x: number; y: number }) => void;
+}
+
+export class GameScene {
+  readonly app = new Application();
+  private initPromise: Promise<void> | null = null;
+  private destroyed = false;
+  private textures!: GameTextures;
+  private bg = new Graphics();
+  private world = new Container(); // shaken as one
+  private wheelHolder = new Container();
+  private wheel!: Wheel;
+  private table!: Table;
+  private plates!: Container;
+  private lightning = new Lightning();
+  private particles!: Particles;
+  private banner!: WinBanner;
+  private flyLayer = new Container();
+  private layout!: Layout;
+  private bets: Bets = {};
+  private strikes: Strike[] = [];
+  private quality: 'high' | 'low' = 'high';
+  private plateGlow: GlowFilter | null = null;
+  private wheelFocused = false;
+  fps = 60;
+
+  constructor(private host: HTMLElement, private cb: SceneCallbacks) {}
+
+  init(quality: 'high' | 'low') {
+    this.quality = quality;
+    this.initPromise ??= this.doInit();
+    return this.initPromise;
+  }
+
+  private async doInit() {
+    await this.app.init({
+      resizeTo: this.host,
+      antialias: true,
+      autoDensity: true,
+      resolution: this.resolutionFor(this.quality),
+      backgroundAlpha: 0,
+      preference: 'webgl',
+    });
+    if (this.destroyed) return;
+    this.host.appendChild(this.app.canvas);
+    const ro = new ResizeObserver(() => this.app.queueResize());
+    ro.observe(this.host);
+    this.app.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    // Fonts come in through CSS (@fontsource); wait for them before any Text is rasterised.
+    await Promise.all([
+      document.fonts.load(`700 32px "${FONT_DISPLAY}"`),
+      document.fonts.load(`600 32px "${FONT_DISPLAY}"`),
+      document.fonts.load(`800 32px "${FONT_DISPLAY}"`),
+      document.fonts.load(`700 32px "${FONT_UI}"`),
+    ]).catch(() => undefined);
+    installBitmapFont();
+    this.textures = createTextures(this.app.renderer as Renderer);
+
+    let coin: Spine | null = null;
+    try {
+      Assets.add({ alias: 'coinSkeleton', src: `${import.meta.env.BASE_URL}spine/coin-pro.skel` });
+      Assets.add({ alias: 'coinAtlas', src: `${import.meta.env.BASE_URL}spine/coin.atlas` });
+      await Assets.load(['coinSkeleton', 'coinAtlas']);
+      coin = Spine.from({ skeleton: 'coinSkeleton', atlas: 'coinAtlas', scale: 1 });
+    } catch (err) {
+      console.warn('Spine coin not loaded, continuing without it', err);
+    }
+
+    this.wheel = new Wheel();
+    this.wheel.onBounce = () => sfx.play('land');
+    this.table = new Table(this.textures);
+    this.table.onSpotTap = (key, g) => this.cb.onSpotTap(key, g);
+    this.plates = this.table.plateLayer;
+    this.particles = new Particles(this.textures.particles, this.app.screen.width, this.app.screen.height);
+    this.banner = new WinBanner(coin);
+
+    this.wheelHolder.addChild(this.wheel);
+    this.world.addChild(this.wheelHolder, this.table);
+    // Inside the shaken world: wheel, table, then the dimmer, with strike plates and the
+    // player's own chips above it so struck numbers and live bets burn through the dark.
+    this.world.addChild(this.lightning.dimmer, this.plates, this.table.chipLayer);
+    this.app.stage.addChild(this.bg, this.world, this.flyLayer, this.lightning, this.particles, this.banner);
+    this.lightning.dimmer.alpha = 0;
+    this.lightning.dimmer.eventMode = 'none';
+    this.applyQuality(this.quality);
+
+    this.app.renderer.on('resize', () => this.relayout());
+    this.relayout();
+
+    let fpsAcc = 0, fpsFrames = 0;
+    this.app.ticker.add((t) => {
+      const dt = t.deltaMS / 1000;
+      this.wheel.update();
+      this.particles.update(dt);
+      fpsAcc += t.elapsedMS; fpsFrames++;
+      if (fpsAcc > 500) { this.fps = Math.round((fpsFrames * 1000) / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+    });
+    document.addEventListener('visibilitychange', this.onVisibility);
+  }
+
+  private onVisibility = () => {
+    // Don't burn battery in a hidden tab; the round clock lives on the server anyway.
+    if (document.hidden) this.app.ticker.stop();
+    else this.app.ticker.start();
+  };
+
+  private resolutionFor(q: 'high' | 'low') {
+    return q === 'high' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+  }
+
+  applyQuality(q: 'high' | 'low') {
+    this.quality = q;
+    if (!this.app.renderer) return;
+    const res = this.resolutionFor(q);
+    if (this.app.renderer.resolution !== res) {
+      this.app.renderer.resize(this.app.screen.width, this.app.screen.height, res);
+    }
+    if (!this.plates) return;
+    if (q === 'high') {
+      this.plateGlow ??= new GlowFilter({ distance: 14, outerStrength: 2.2, innerStrength: 0, color: PALETTE.shard, quality: 0.2 });
+      this.plates.filters = [this.plateGlow];
+      this.particles.budget = 420;
+    } else {
+      this.plates.filters = null;
+      this.particles.budget = 90;
+    }
+  }
+
+  private relayout() {
+    const { width, height } = this.app.screen;
+    if (width < 10 || height < 10) return;
+    this.layout = computeLayout(width, height);
+    const L = this.layout;
+
+    const sky = new FillGradient({
+      type: 'radial',
+      center: { x: 0.5, y: 0.18 }, innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.35 }, outerRadius: 0.85,
+      colorStops: [{ offset: 0, color: 0x33215e }, { offset: 0.55, color: PALETTE.geode }, { offset: 1, color: 0x0e0820 }],
+    });
+    this.bg.clear().rect(0, 0, width, height).fill(sky);
+    // faint crystal facets in the background, drawn once per resize
+    const facetSeed = [0.08, 0.22, 0.71, 0.9, 0.35, 0.6];
+    facetSeed.forEach((f, i) => {
+      const x = width * f, y = height * (i % 2 ? 0.25 : 0.7), s = Math.min(width, height) * (0.18 + (i % 3) * 0.07);
+      this.bg.poly([x, y - s, x + s * 0.45, y - s * 0.1, x + s * 0.1, y + s * 0.8, x - s * 0.4, y + s * 0.15])
+        .fill({ color: 0x8af5e8, alpha: 0.018 + (i % 3) * 0.008 });
+    });
+
+    this.table.build(L, this.bets, this.strikes);
+    this.applyQuality(this.quality);
+    this.placeWheel(this.wheelFocused && L.orientation === 'portrait', false);
+    this.lightning.resize(width, height);
+    this.particles.resize(width, height);
+    this.banner.position.set(width / 2, L.orientation === 'portrait' ? L.play.y + L.play.h * 0.42 : L.wheel.cy);
+  }
+
+  private placeWheel(focus: boolean, animate: boolean) {
+    const L = this.layout;
+    const target = focus ? L.wheelFocus : L.wheel;
+    const s = target.r / Wheel.DESIGN_RADIUS;
+    if (animate && !reducedMotion()) {
+      gsap.to(this.wheelHolder, { x: target.cx, y: target.cy, duration: 0.6, ease: 'power3.inOut' });
+      gsap.to(this.wheelHolder.scale, { x: s, y: s, duration: 0.6, ease: 'power3.inOut' });
+      gsap.to([this.table, this.plates, this.table.chipLayer], { alpha: focus ? 0.22 : 1, duration: 0.5 });
+    } else {
+      this.wheelHolder.position.set(target.cx, target.cy);
+      this.wheelHolder.scale.set(s);
+      for (const c of [this.table, this.plates, this.table.chipLayer]) c.alpha = focus ? 0.22 : 1;
+    }
+    // While focused the wheel draws above the table layers.
+    this.world.setChildIndex(this.wheelHolder, focus ? this.world.children.length - 1 : 0);
+  }
+
+  // ---------- presentation API used by the controller ----------
+
+  setBets(bets: Bets) {
+    this.bets = bets;
+    this.table?.setBets(bets);
+  }
+
+  setBettingOpen(open: boolean) {
+    this.table?.setInteractive(open);
+  }
+
+  /** A chip flies from the rack to the spot it was dropped on. */
+  flyChip(key: BetKey, value: number) {
+    const to = this.table.chipAnchor(key);
+    if (!to || reducedMotion()) return;
+    const tex = this.textures.chips[value as keyof GameTextures['chips']];
+    if (!tex) return;
+    const { width, height } = this.app.screen;
+    const chip = new Sprite(tex);
+    chip.anchor.set(0.5);
+    chip.setSize(34);
+    chip.position.set(width / 2, height - 40);
+    this.flyLayer.addChild(chip);
+    gsap.to(chip, { x: to.x, y: to.y, duration: 0.22, ease: 'power2.out', onComplete: () => chip.destroy() });
+  }
+
+  roundOpened() {
+    this.strikes = [];
+    this.table.clearRound();
+    this.wheel.clearStrikes();
+    this.wheel.resetBall();
+    this.banner.hide();
+    this.lightning.dim(false);
+    if (this.wheelFocused) {
+      this.wheelFocused = false;
+      this.placeWheel(false, true);
+    }
+  }
+
+  async playStrikes(strikes: Strike[]) {
+    this.strikes = strikes;
+    this.wheel.setStrikes(strikes);
+    this.lightning.dim(true);
+    await wait(TIMING.strikeLead);
+    for (let i = 0; i < strikes.length; i++) {
+      const s = strikes[i];
+      const intensity = 0.8 + Math.min(1, s.mult / 500) * 0.7;
+      const rect = this.table.spotRect(`n:${s.number}`);
+      if (!rect) continue;
+      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+      this.lightning.strike(cx, cy, intensity);
+      sfx.play('strike', intensity);
+      this.shake(4 + intensity * 4);
+      gsap.delayedCall(0.06, () => {
+        this.table.addPlate(s);
+        this.wheel.revealMarker(i);
+        sfx.play('shatter');
+        this.particles.burst(cx, cy, { kind: 'shard', count: 14, speed: 420, tint: PALETTE.shard, gravity: 300, scale: 0.6 });
+        this.particles.burst(cx, cy, { kind: 'spark', count: 10, speed: 260, tint: 0xffffff, scale: 0.5 });
+      });
+      await wait(TIMING.strikeEach);
+    }
+    await wait(TIMING.strikeTail * 0.5);
+    this.lightning.dim(false);
+  }
+
+  async spin(number: number, spinMs: number) {
+    if (this.layout.orientation === 'portrait') {
+      this.wheelFocused = true;
+      this.placeWheel(true, true);
+    }
+    if (reducedMotion()) {
+      await wait(Math.min(1200, spinMs));
+      this.wheel.settleOn(number);
+    } else {
+      sfx.startRoll(spinMs);
+      await this.wheel.spinTo(number, spinMs);
+    }
+    sfx.play('land');
+    const p = this.wheel.pocketPoint(number, 114);
+    this.particles.burst(p.x, p.y, { kind: 'spark', count: 16, speed: 180, tint: PALETTE.champagne, scale: 0.45 });
+    this.table.showResult(number);
+  }
+
+  async payout(amount: number, stake: number, winningKeys: Set<string>): Promise<Tier | null> {
+    this.table.resolveChips(winningKeys);
+    if (this.wheelFocused) {
+      this.wheelFocused = false;
+      this.placeWheel(false, true);
+    }
+    if (amount <= 0) {
+      if (stake > 0) sfx.play('lose');
+      return null;
+    }
+    const L = this.layout;
+    const scale = Math.min(1, (L.width * 0.86) / 420, (L.play.h * 0.5) / 192);
+    const tier = this.banner.show(amount, stake, scale, () => sfx.play('tick'));
+    const t = await tier;
+    if (t === 'win') sfx.play('win');
+    else {
+      sfx.play('bigwin');
+      this.particles.shower(t === 'big' ? 40 : t === 'mega' ? 80 : 140);
+      this.shake(10);
+    }
+    const c = this.banner.position;
+    this.particles.burst(c.x, c.y, { kind: 'coin', count: t === 'win' ? 18 : 40, speed: 520, gravity: 1100, up: true });
+    return t;
+  }
+
+  private shake(px: number) {
+    if (reducedMotion()) return;
+    gsap.killTweensOf(this.world.position);
+    gsap.fromTo(this.world.position, { x: (Math.random() - 0.5) * px, y: -px * 0.6 }, { x: 0, y: 0, duration: 0.32, ease: 'elastic.out(1.2, 0.35)' });
+  }
+
+  destroy() {
+    this.destroyed = true;
+    document.removeEventListener('visibilitychange', this.onVisibility);
+    this.initPromise?.then(() => this.app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true }));
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "name": "crystal-rush",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "server": "tsx server/ws-server.ts",
+    "dev:live": "echo 'Run npm run server, then open http://localhost:5173/?server=ws://localhost:8787'",
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build -o dist/storybook"
+  },
+  "dependencies": {
+    "@esotericsoftware/spine-pixi-v8": "^4.3.13",
+    "@fontsource/hanken-grotesk": "^5.3.0",
+    "@fontsource/unbounded": "^5.3.0",
+    "@reduxjs/toolkit": "^2.15.0",
+    "gsap": "^3.15.1",
+    "pixi-filters": "^6.1.5",
+    "pixi.js": "^8.23.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-redux": "^9.3.1"
+  },
+  "devDependencies": {
+    "@storybook/react-vite": "^10.6.9",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.0",
+    "playwright-core": "^1.65.1",
+    "storybook": "^10.6.9",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0",
+    "ws": "^8.23.0"
+  }
+}

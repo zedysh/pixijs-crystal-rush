@@ -1,0 +1,5 @@
+/* The game stylesheet positions chrome absolutely over the canvas; stories show pieces in place. */
+body { overflow: auto; user-select: auto; }
+.sb-frame { position: relative; width: 760px; height: 120px; }
+.sb-frame .topbar, .sb-frame .bottombar, .sb-frame .history, .sb-frame .status-wrap { position: absolute; }
+.sb-frame-tall { position: relative; width: 120px; height: 460px; }
