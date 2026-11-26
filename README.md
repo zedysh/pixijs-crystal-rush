@@ -4,6 +4,8 @@ An auto-roulette game with crystal multiplier strikes, built on a live-casino fr
 
 Before every spin, 1–10 numbers are struck by lightning and charged with a 50×–500× multiplier. A straight-up bet on a struck number pays that multiple; an unstruck straight-up pays 29:1, and outside bets pay as usual.
 
+**Play it:** https://pixijs-crystal-rush.vercel.app (add `?bet=6` for a shorter betting window)
+
 > Portfolio demo. Credits only, no real-money play. Not certified, not connected to any operator.
 
 ## Run it
