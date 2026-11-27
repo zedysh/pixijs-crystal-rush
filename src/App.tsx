@@ -5,7 +5,7 @@ import { controller } from './game/controller';
 import { GameScene } from './game/scene/GameScene';
 import { actions, selectGame, store, totalOf, type AppDispatch } from './game/store';
 import { sfx } from './game/audio';
-import { BetControls, ChipRack, History, Notice, StatusPill, TopBar } from './ui/components';
+import { BetControls, ChipRack, History, Notice, Plate, ResultTile, StatusPill, TopBar } from './ui/components';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -79,8 +79,10 @@ export default function App() {
           totalBet={total}
         />
       </div>
+      <ResultTile entry={g.history[0]} />
       <History entries={g.history} />
       <footer className="bottombar">
+        <Plate label="Balance" value={shownBalance} className="plate-balance" />
         <ChipRack selected={g.selectedChip} onSelect={(v) => controller.selectChip(v)} disabled={!betting} />
         <BetControls
           totalBet={total}

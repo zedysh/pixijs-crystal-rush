@@ -1,10 +1,10 @@
-// Win presentation: Spine coin, tier title and an accelerating BitmapText count-up.
-// Tiers escalate by stake multiple; the count-up can be skipped with a tap.
-import { BitmapText, Container, Graphics, Text } from 'pixi.js';
+// Win presentation: Spine coin, tier title, an accelerating BitmapText count-up and the winning
+// number with its colour and parity. Tiers escalate by stake multiple; a tap skips the count-up.
+import { BitmapText, Container, FillGradient, Graphics, Text } from 'pixi.js';
 import { Spine } from '@esotericsoftware/spine-pixi-v8';
 import gsap from 'gsap';
-import { PALETTE, WIN_TIERS } from '../constants';
-import { BITMAP_FONT, FONT_DISPLAY } from './textures';
+import { PALETTE, THEME, WIN_TIERS, colorOf } from '../constants';
+import { BITMAP_FONT, FONT_DISPLAY, FONT_UI } from './textures';
 
 export type Tier = 'win' | 'big' | 'mega' | 'epic';
 export const tierFor = (amount: number, stake: number): Tier => {
@@ -14,10 +14,20 @@ export const tierFor = (amount: number, stake: number): Tier => {
 const TITLES: Record<Tier, string> = { win: 'You win', big: 'Big win', mega: 'Mega win', epic: 'Epic win' };
 const COUNT_MS: Record<Tier, number> = { win: 1100, big: 2600, mega: 3600, epic: 4600 };
 
+export const describeNumber = (n: number) =>
+  n === 0 ? 'Zero' : `${colorOf(n) === 'red' ? 'Red' : 'Black'} ${n % 2 ? 'odd' : 'even'}`;
+
+export const BANNER_W = 440;
+export const BANNER_H = 236;
+
 export class WinBanner extends Container {
   private backdrop = new Graphics();
   private title: Text;
   private amount: BitmapText;
+  private tile = new Graphics();
+  private tileNum: BitmapText;
+  private desc: Text;
+  private resultRow = new Container();
   private coin: Spine | null = null;
   private tween: gsap.core.Tween | null = null;
   private counter = { v: 0 };
@@ -26,48 +36,76 @@ export class WinBanner extends Container {
     super();
     this.title = new Text({
       text: '',
-      style: { fontFamily: FONT_DISPLAY, fontWeight: '800', fontSize: 30, fill: PALETTE.quartz, letterSpacing: 1 },
+      style: { fontFamily: FONT_DISPLAY, fontWeight: '800', fontSize: 28, fill: PALETTE.quartz, letterSpacing: 1 },
       resolution: 2,
     });
     this.title.anchor.set(0.5);
-    this.amount = new BitmapText({ text: '0.00', style: { fontFamily: BITMAP_FONT, fontSize: 64 } });
+    this.amount = new BitmapText({ text: '0.00', style: { fontFamily: BITMAP_FONT, fontSize: 62 } });
     this.amount.anchor.set(0.5);
     this.amount.tint = PALETTE.champagne;
+    this.tileNum = new BitmapText({ text: '0', style: { fontFamily: BITMAP_FONT, fontSize: 20 } });
+    this.tileNum.anchor.set(0.5);
+    this.desc = new Text({
+      text: '',
+      style: { fontFamily: FONT_UI, fontWeight: '700', fontSize: 19, fill: PALETTE.quartz },
+      resolution: 2,
+    });
+    this.desc.anchor.set(0, 0.5);
+    this.resultRow.addChild(this.tile, this.tileNum, this.desc);
+
+    // glossy dark panel
+    const panel = new FillGradient({
+      end: { x: 0, y: 1 },
+      colorStops: [{ offset: 0, color: 0x2a2140 }, { offset: 0.48, color: 0x0e0919 }, { offset: 1, color: 0x05030a }],
+    });
+    this.backdrop
+      .roundRect(-BANNER_W / 2 + 4, -BANNER_H / 2 + 10, BANNER_W, BANNER_H, 22).fill({ color: 0x000000, alpha: 0.45 })
+      .roundRect(-BANNER_W / 2, -BANNER_H / 2, BANNER_W, BANNER_H, 22).fill(panel)
+      .stroke({ width: 2, color: PALETTE.champagne, alpha: 0.85 })
+      .roundRect(-BANNER_W / 2 + 6, -BANNER_H / 2 + 6, BANNER_W - 12, BANNER_H * 0.42, 16).fill({ color: 0xffffff, alpha: 0.05 });
+    this.backdrop.alpha = 0.95;
+
     this.addChild(this.backdrop);
     if (coin) {
       this.coin = coin;
+      coin.position.set(0, -BANNER_H / 2 - 6);
+      coin.scale.set(0.3);
       this.addChild(coin);
     }
-    this.addChild(this.title, this.amount);
+    this.title.position.set(0, -52);
+    this.amount.position.set(0, 6);
+    this.resultRow.position.set(0, 76);
+    this.addChild(this.title, this.amount, this.resultRow);
     this.visible = false;
     this.eventMode = 'static';
     this.cursor = 'pointer';
     this.on('pointertap', () => this.skip());
   }
 
-  private layoutFor(scale: number) {
-    this.backdrop.clear()
-      .roundRect(-210, -96, 420, 192, 28).fill({ color: 0x0d0719, alpha: 0.82 })
-      .stroke({ width: 1.5, color: PALETTE.champagne, alpha: 0.6 });
-    this.title.position.set(0, -28);
-    this.amount.position.set(0, 34);
-    if (this.coin) {
-      this.coin.position.set(0, -98);
-      this.coin.scale.set(0.34);
-    }
-    this.scale.set(scale);
+  private setResult(n: number) {
+    const c = colorOf(n);
+    const color = c === 'red' ? THEME.red : c === 'green' ? THEME.green : THEME.black;
+    this.tileNum.text = String(n);
+    this.desc.text = describeNumber(n);
+    const tileW = 38, gap = 12;
+    const total = tileW + gap + this.desc.width;
+    const x0 = -total / 2;
+    this.tile.clear().roundRect(x0, -19, tileW, 38, 7).fill(color).stroke({ width: 1.5, color: 0xffffff, alpha: 0.55 });
+    this.tileNum.position.set(x0 + tileW / 2, 0);
+    this.desc.position.set(x0 + tileW + gap, 0);
   }
 
-  show(amount: number, stake: number, scale: number, onTick?: () => void): Promise<Tier> {
+  show(amount: number, stake: number, scale: number, result: number, onTick?: () => void): Promise<Tier> {
     const tier = tierFor(amount, stake);
-    this.layoutFor(scale);
     this.title.text = TITLES[tier];
     this.title.style.fill = tier === 'win' ? PALETTE.quartz : PALETTE.shard;
+    this.setResult(result);
     this.counter.v = 0;
     this.amount.text = '0.00';
     this.visible = true;
     this.alpha = 0;
     this.coin?.state.setAnimation(0, 'animation', true);
+    gsap.killTweensOf(this);
     gsap.to(this, { alpha: 1, duration: 0.2 });
     gsap.fromTo(this.scale, { x: scale * 0.6, y: scale * 0.6 }, { x: scale, y: scale, duration: 0.45, ease: 'back.out(2.2)' });
     return new Promise((resolve) => {
@@ -96,6 +134,7 @@ export class WinBanner extends Container {
 
   hide() {
     this.tween?.kill();
+    gsap.killTweensOf(this);
     gsap.to(this, { alpha: 0, duration: 0.25, onComplete: () => { this.visible = false; } });
   }
 }

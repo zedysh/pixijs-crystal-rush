@@ -103,3 +103,72 @@ export const TIMING = {
 
 /** Win tiers as a multiple of total stake. */
 export const WIN_TIERS = { big: 15, mega: 40, epic: 100 } as const;
+
+// ---------- themes ----------
+// Every material colour the scene uses. `?theme=classic` swaps the crystal look for green felt
+// and walnut, which is how a studio reskins one game engine for another brand.
+export interface Theme {
+  name: 'crystal' | 'classic';
+  room: [inner: number, mid: number, outer: number];
+  lattice: number;
+  felt: [top: number, bottom: number];
+  rail: [top: number, bottom: number];
+  trim: number;
+  line: number;
+  red: number;
+  black: number;
+  green: number;
+  wheelRim: [light: number, dark: number];
+  wheelSide: [dark: number, light: number];
+  bowl: [deep: number, lip: number];
+  cone: [light: number, dark: number];
+  pocket: [a: number, b: number];
+  metal: [dark: number, light: number, mid: number];
+  gem: [light: number, mid: number, dark: number];
+}
+
+const CRYSTAL: Theme = {
+  name: 'crystal',
+  room: [0x3a2670, 0x170e2b, 0x08040f],
+  lattice: 0x8af5e8,
+  felt: [0x57339c, 0x341d66],
+  rail: [0x33204f, 0x0f0820],
+  trim: 0xf2c879,
+  line: 0xf3edff,
+  red: 0xe0315f,
+  black: 0x120c1e,
+  green: 0x1fa883,
+  wheelRim: [0x5a3a8c, 0x1a0f30],
+  wheelSide: [0x0d0719, 0x4a3078],
+  bowl: [0x0f0820, 0x4a3078],
+  cone: [0x7c5cc4, 0x1e1238],
+  pocket: [0x1a1030, 0x231742],
+  metal: [0x6e4f1e, 0xfff3d0, 0xd3a652],
+  gem: [0xeafffc, 0x8af5e8, 0x7a5cff],
+};
+
+const CLASSIC: Theme = {
+  name: 'classic',
+  room: [0x3a3a40, 0x18181b, 0x060607],
+  lattice: 0xffffff,
+  felt: [0x23884e, 0x115a31],
+  rail: [0x7a3f1c, 0x2a1206],
+  trim: 0xe9c98a,
+  line: 0xffffff,
+  red: 0xd5202f,
+  black: 0x111114,
+  green: 0x1aa04c,
+  wheelRim: [0xa85f2c, 0x3a1a0a],
+  wheelSide: [0x1e0d04, 0x8a4a22],
+  bowl: [0x2a1206, 0x9a5a2a],
+  cone: [0xe2c79a, 0x7a5a36],
+  pocket: [0x16161a, 0x1e1e24],
+  metal: [0x5c3d20, 0xffe9d2, 0xc98a5c],
+  gem: [0xffffff, 0xf2d6b4, 0xa86a3c],
+};
+
+const themeName =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('theme') === 'classic'
+    ? 'classic'
+    : 'crystal';
+export const THEME: Theme = themeName === 'classic' ? CLASSIC : CRYSTAL;

@@ -167,7 +167,7 @@ export class GameController {
           const celebrate = m.payout > m.stake ? m.payout : 0;
           if (m.payout > 0 && !celebrate) sfx.play('lose');
           // Not awaited: a long count-up must never eat into the next betting window.
-          void this.scene?.payout(celebrate, m.stake, winning);
+          void this.scene?.payout(celebrate, m.stake, winning, m.number);
         });
         return;
     }

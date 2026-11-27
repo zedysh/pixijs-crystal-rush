@@ -1,5 +1,5 @@
 // Presentational UI: no store access here, so every piece renders in Storybook from props alone.
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer } from 'react';
 import { CHIP_COLORS, CHIP_VALUES, type ChipValue, colorOf } from '../game/constants';
 import type { Phase } from '../game/store';
 import type { HistoryEntry } from '../game/protocol';
@@ -73,13 +73,15 @@ export interface StatusProps {
 }
 
 export function useSecondsLeft(closesAt: number, active: boolean) {
-  const [now, setNow] = useState(() => Date.now());
+  // The interval only forces a re-render; the value always comes from the clock, so a new
+  // round never shows a stale second.
+  const [, tick] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
     if (!active) return;
-    const id = setInterval(() => setNow(Date.now()), 200);
+    const id = setInterval(tick, 200);
     return () => clearInterval(id);
   }, [active, closesAt]);
-  return Math.max(0, Math.ceil((closesAt - now) / 1000));
+  return Math.max(0, Math.ceil((closesAt - Date.now()) / 1000));
 }
 
 const resultLabel = (n: number) => `${n} ${colorOf(n) === 'green' ? 'zero' : colorOf(n)}`;
@@ -115,14 +117,27 @@ export function StatusPill(p: StatusProps) {
   );
 }
 
-// ---------- history ----------
+// ---------- results ----------
 
+/** The last number, large, the way a table's display shows it. */
+export function ResultTile({ entry }: { entry: HistoryEntry | undefined }) {
+  if (!entry) return null;
+  const c = colorOf(entry.number);
+  return (
+    <div className={`result-tile hist-${c}`} key={entry.roundId} aria-label={`Last result ${entry.number}`}>
+      <span className="result-n">{entry.number}</span>
+      <span className="result-c">{entry.number === 0 ? 'Zero' : c === 'red' ? 'Red' : 'Black'}{entry.mult ? ` ${entry.mult}×` : ''}</span>
+    </div>
+  );
+}
+
+/** History board: reds on the left, blacks on the right, zero in the middle. */
 export function History({ entries }: { entries: HistoryEntry[] }) {
   return (
     <aside className="history" aria-label="Recent results">
       <ol>
-        {entries.slice(0, 12).map((e, i) => (
-          <li key={e.roundId} className={`hist hist-${colorOf(e.number)}${i === 0 ? ' latest' : ''}`}>
+        {entries.slice(0, 10).map((e, i) => (
+          <li key={e.roundId} style={{ gridRow: i + 1 }} className={`hist hist-${colorOf(e.number)}${i === 0 ? ' latest' : ''}`}>
             <span className="hist-n">{e.number}</span>
             {e.mult && <span className="hist-x">{e.mult}×</span>}
           </li>
@@ -172,19 +187,45 @@ export interface BetControlsProps {
   onDouble: () => void;
 }
 
+const IconUndo = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M9 4L4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+const IconClear = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
+);
+const IconRepeat = () => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M19 8a8 8 0 1 0 1 6M19 3v5h-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+
+export function Plate({ label, value, className = '' }: { label: string; value: number; className?: string }) {
+  return (
+    <div className={`plate ${className}`} aria-live="polite">
+      <span className="plate-label">{label}</span>
+      <span className="plate-value">{formatMoney(value)}</span>
+    </div>
+  );
+}
+
 export function BetControls(p: BetControlsProps) {
   const hasBets = p.totalBet > 0;
   return (
     <div className="controls">
-      <button className="ctl" onClick={p.onUndo} disabled={p.disabled || !p.canUndo} title="Undo last chip (Z)">Undo</button>
-      <button className="ctl" onClick={p.onClear} disabled={p.disabled || !hasBets}>Clear</button>
-      {hasBets
-        ? <button className="ctl" onClick={p.onDouble} disabled={p.disabled}>Double</button>
-        : <button className="ctl" onClick={p.onRepeat} disabled={p.disabled || !p.canRepeat}>Repeat</button>}
-      <div className="total" aria-live="polite">
-        <span className="total-label">Total bet</span>
-        <span className="total-value">{formatMoney(p.totalBet)}</span>
-      </div>
+      <button className="key" onClick={p.onUndo} disabled={p.disabled || !p.canUndo} title="Undo last chip (Z)">
+        <IconUndo /><span>Undo</span>
+      </button>
+      <button className="key" onClick={p.onClear} disabled={p.disabled || !hasBets} title="Clear all bets">
+        <IconClear /><span>Clear</span>
+      </button>
+      {hasBets ? (
+        <button className="key" onClick={p.onDouble} disabled={p.disabled} title="Double every bet">
+          <b className="key-x2">×2</b><span>Double</span>
+        </button>
+      ) : (
+        <button className="key" onClick={p.onRepeat} disabled={p.disabled || !p.canRepeat} title="Repeat your last bets">
+          <IconRepeat /><span>Repeat</span>
+        </button>
+      )}
+      <Plate label="Total bet" value={p.totalBet} className="plate-total" />
     </div>
   );
 }

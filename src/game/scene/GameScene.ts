@@ -4,14 +4,14 @@ import { Application, Assets, Container, FillGradient, Graphics, Sprite, type Re
 import { Spine } from '@esotericsoftware/spine-pixi-v8';
 import { GlowFilter } from 'pixi-filters/glow';
 import gsap from 'gsap';
-import { type BetKey, type Bets, PALETTE, TIMING } from '../constants';
+import { type BetKey, type Bets, PALETTE, THEME, TIMING } from '../constants';
 import type { Strike } from '../protocol';
 import { sfx } from '../audio';
 import { type Layout, computeLayout } from './layout';
 import { Lightning, Particles } from './Effects';
 import { Table } from './Table';
 import { Wheel } from './Wheel';
-import { WinBanner, type Tier } from './WinBanner';
+import { BANNER_H, BANNER_W, WinBanner, type Tier } from './WinBanner';
 import { FONT_DISPLAY, FONT_UI, type GameTextures, createTextures, installBitmapFont } from './textures';
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -27,6 +27,7 @@ export class GameScene {
   private destroyed = false;
   private textures!: GameTextures;
   private bg = new Graphics();
+  private room = new Container(); // static backdrop, flattened to one texture
   private world = new Container(); // shaken as one
   private wheelHolder = new Container();
   private wheel!: Wheel;
@@ -100,7 +101,9 @@ export class GameScene {
     // Inside the shaken world: wheel, table, then the dimmer, with strike plates and the
     // player's own chips above it so struck numbers and live bets burn through the dark.
     this.world.addChild(this.lightning.dimmer, this.plates, this.table.chipLayer);
-    this.app.stage.addChild(this.bg, this.world, this.flyLayer, this.lightning, this.particles, this.banner);
+    this.room.addChild(this.bg);
+    this.room.eventMode = 'none';
+    this.app.stage.addChild(this.room, this.world, this.flyLayer, this.lightning, this.particles, this.banner);
     this.lightning.dimmer.alpha = 0;
     this.lightning.dimmer.eventMode = 'none';
     this.applyQuality(this.quality);
@@ -153,27 +156,43 @@ export class GameScene {
     this.layout = computeLayout(width, height);
     const L = this.layout;
 
-    const sky = new FillGradient({
-      type: 'radial',
-      center: { x: 0.5, y: 0.18 }, innerRadius: 0,
-      outerCenter: { x: 0.5, y: 0.35 }, outerRadius: 0.85,
-      colorStops: [{ offset: 0, color: 0x33215e }, { offset: 0.55, color: PALETTE.geode }, { offset: 1, color: 0x0e0820 }],
-    });
-    this.bg.clear().rect(0, 0, width, height).fill(sky);
-    // faint crystal facets in the background, drawn once per resize
-    const facetSeed = [0.08, 0.22, 0.71, 0.9, 0.35, 0.6];
-    facetSeed.forEach((f, i) => {
-      const x = width * f, y = height * (i % 2 ? 0.25 : 0.7), s = Math.min(width, height) * (0.18 + (i % 3) * 0.07);
-      this.bg.poly([x, y - s, x + s * 0.45, y - s * 0.1, x + s * 0.1, y + s * 0.8, x - s * 0.4, y + s * 0.15])
-        .fill({ color: 0x8af5e8, alpha: 0.018 + (i % 3) * 0.008 });
-    });
+    this.drawRoom(width, height, L);
+    this.room.cacheAsTexture({ resolution: 1, antialias: true });
+    this.room.updateCacheTexture();
 
     this.table.build(L, this.bets, this.strikes);
     this.applyQuality(this.quality);
     this.placeWheel(this.wheelFocused && L.orientation === 'portrait', false);
     this.lightning.resize(width, height);
     this.particles.resize(width, height);
-    this.banner.position.set(width / 2, L.orientation === 'portrait' ? L.play.y + L.play.h * 0.42 : L.wheel.cy);
+    this.banner.position.set(width / 2, L.orientation === 'portrait' ? L.play.y + L.play.h * 0.42 : L.wheel.cy + L.wheel.r * 0.12);
+  }
+
+  /** The room: a spotlight over the wheel, a crystal lattice on the wall, darkness at the edges. */
+  private drawRoom(width: number, height: number, L: Layout) {
+    const T = THEME;
+    const g = this.bg.clear();
+    g.rect(0, 0, width, height).fill(T.room[2]);
+    const spot = new FillGradient({
+      type: 'radial',
+      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
+      colorStops: [{ offset: 0, color: T.room[0] }, { offset: 0.5, color: T.room[1] }, { offset: 1, color: T.room[2] }],
+    });
+    const rx = Math.max(width * 0.75, L.wheel.r * 3), ry = height * 0.85;
+    g.ellipse(L.wheel.cx, L.wheel.cy, rx, ry).fill(spot);
+    // hexagonal lattice, brighter near the light
+    const s = Math.max(26, Math.min(width, height) * 0.045);
+    const w = Math.sqrt(3) * s;
+    for (let row = -1; row * s * 1.5 < height + s; row++) {
+      for (let col = -1; col * w < width + w; col++) {
+        const x = col * w + (row % 2 ? w / 2 : 0), y = row * s * 1.5;
+        const d = Math.hypot((x - L.wheel.cx) / width, (y - L.wheel.cy) / height);
+        const alpha = Math.max(0, 0.085 - d * 0.11);
+        if (alpha < 0.008) continue;
+        g.regularPoly(x, y, s * 0.94, 6, 0).stroke({ width: 1, color: T.lattice, alpha });
+      }
+    }
   }
 
   private placeWheel(focus: boolean, animate: boolean) {
@@ -223,7 +242,6 @@ export class GameScene {
     this.strikes = [];
     this.table.clearRound();
     this.wheel.clearStrikes();
-    this.wheel.resetBall();
     this.banner.hide();
     this.lightning.dim(false);
     if (this.wheelFocused) {
@@ -240,9 +258,9 @@ export class GameScene {
     for (let i = 0; i < strikes.length; i++) {
       const s = strikes[i];
       const intensity = 0.8 + Math.min(1, s.mult / 500) * 0.7;
-      const rect = this.table.spotRect(`n:${s.number}`);
-      if (!rect) continue;
-      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+      const at = this.table.chipAnchor(`n:${s.number}`);
+      if (!at) continue;
+      const cx = at.x, cy = at.y;
       this.lightning.strike(cx, cy, intensity);
       sfx.play('strike', intensity);
       this.shake(4 + intensity * 4);
@@ -277,7 +295,7 @@ export class GameScene {
     this.table.showResult(number);
   }
 
-  async payout(amount: number, stake: number, winningKeys: Set<string>): Promise<Tier | null> {
+  async payout(amount: number, stake: number, winningKeys: Set<string>, result: number): Promise<Tier | null> {
     this.table.resolveChips(winningKeys);
     if (this.wheelFocused) {
       this.wheelFocused = false;
@@ -288,8 +306,8 @@ export class GameScene {
       return null;
     }
     const L = this.layout;
-    const scale = Math.min(1, (L.width * 0.86) / 420, (L.play.h * 0.5) / 192);
-    const tier = this.banner.show(amount, stake, scale, () => sfx.play('tick'));
+    const scale = Math.min(1, (L.width * 0.88) / BANNER_W, (L.play.h * 0.5) / BANNER_H);
+    const tier = this.banner.show(amount, stake, scale, result, () => sfx.play('tick'));
     const t = await tier;
     if (t === 'win') sfx.play('win');
     else {

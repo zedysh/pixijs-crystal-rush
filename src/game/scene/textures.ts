@@ -14,29 +14,44 @@ export interface GameTextures {
 
 const CHIP_SIZE = 96;
 
+const shade = (color: number, k: number) => {
+  const r = Math.round(((color >> 16) & 255) * k), g = Math.round(((color >> 8) & 255) * k), b = Math.round((color & 255) * k);
+  return (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b);
+};
+
+/** A clay casino chip seen from above: edge inserts, moulded ring, inlay and a bevel light. */
 function chipArt(value: ChipValue): Container {
   const c = CHIP_COLORS[value];
   const R = CHIP_SIZE / 2;
   const root = new Container();
   const g = new Graphics();
-  g.circle(R, R, R - 1).fill(c.face).stroke({ width: 2, color: 0x000000, alpha: 0.25, alignment: 1 });
-  // Edge inserts: six notches around the rim, the read of a real casino chip.
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2;
+  g.circle(R, R, R - 1).fill(shade(c.face, 0.72));
+  g.circle(R, R, R - 3).fill(c.face);
+  // eight edge inserts
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
     g.save();
     g.rotateTransform(a).translateTransform(R, R);
-    g.roundRect(-7, -R + 3, 14, 15, 3).fill({ color: c.edge, alpha: 0.95 });
+    g.poly([-7.5, -R + 2, 7.5, -R + 2, 6, -R + 15, -6, -R + 15]).fill(c.edge);
     g.restore();
   }
-  g.circle(R, R, R * 0.66).fill({ color: 0x000000, alpha: 0.12 });
-  g.circle(R, R, R * 0.62).fill(c.face).stroke({ width: 2, color: c.edge, alpha: 0.8 });
-  // a faceted gem motif in the centre, tying chips to the crystal theme
-  g.regularPoly(R, R, R * 0.22, 6, Math.PI / 6).fill({ color: c.edge, alpha: 0.22 });
+  // moulded ring with pips
+  g.circle(R, R, R * 0.7).fill(shade(c.face, 0.8));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + Math.PI / 16;
+    g.circle(R + Math.cos(a) * R * 0.635, R + Math.sin(a) * R * 0.635, 1.7).fill({ color: c.edge, alpha: 0.9 });
+  }
+  // inlay
+  g.circle(R, R, R * 0.56).fill(shade(c.face, 1.08)).stroke({ width: 2, color: c.edge, alpha: 0.95 });
+  // bevel: light from the upper left, shadow on the lower right
+  g.arc(R, R, R - 4.5, Math.PI * 1.05, Math.PI * 1.6).stroke({ width: 3, color: 0xffffff, alpha: 0.38, cap: 'round' });
+  g.arc(R, R, R - 4.5, Math.PI * 0.05, Math.PI * 0.6).stroke({ width: 3, color: 0x000000, alpha: 0.22, cap: 'round' });
+  g.circle(R, R, R - 1).stroke({ width: 1.5, color: 0x000000, alpha: 0.35, alignment: 1 });
   root.addChild(g);
   const label = value < 1 ? '½' : String(value);
   const t = new Text({
     text: label,
-    style: { fontFamily: FONT_DISPLAY, fontWeight: '700', fontSize: value >= 100 ? 24 : 28, fill: c.text },
+    style: { fontFamily: FONT_DISPLAY, fontWeight: '800', fontSize: value >= 100 ? 23 : 28, fill: c.text },
   });
   t.anchor.set(0.5);
   t.position.set(R, R + 1);
