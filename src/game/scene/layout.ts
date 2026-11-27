@@ -1,7 +1,10 @@
 // Screen layout for both orientations.
 // Landscape: the table is a real perspective projection (a plane receding from the camera), so
 // every bet spot is a quad, not a rectangle. Portrait: a flat vertical table, as mobile tables do.
+// With a rendered table (classic look) the image is placed first and the spots come from the
+// corners the Blender camera exported, so hit areas match the print to the pixel.
 import type { BetKey, OutsideBet } from '../constants';
+import { TABLE_ART, WHEEL_ART, type TableArt } from './art';
 
 export interface Pt { x: number; y: number }
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -25,7 +28,7 @@ export interface Layout {
   play: Rect; // the area between the DOM top bar and the tray
   wheel: { cx: number; cy: number; r: number };
   wheelFocus: { cx: number; cy: number; r: number }; // where the wheel moves while spinning
-  table: { quad: Quad; bounds: Rect };
+  table: { quad: Quad; bounds: Rect; image?: Rect }; // image: where the rendered table is drawn
   spots: Map<BetKey, Spot>;
 }
 
@@ -42,11 +45,52 @@ const TW = 14; // table units: 0 · 12 number columns · 2:1
 const TH = 4.24; // 3 number rows · dozens · outside bets
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
+// How far the rendered wheel reaches above and below its axis, in wheel radii.
+const WHEEL_UP = (WHEEL_ART.base.ay * WHEEL_ART.base.h) / WHEEL_ART.base.pxPerUnit / 2;
+const WHEEL_DOWN = ((1 - WHEEL_ART.base.ay) * WHEEL_ART.base.h) / WHEEL_ART.base.pxPerUnit / 2;
+const RAIL_OVERLAP = 0.26; // the far rail hides the wheel's side wall and a sliver of rim, in radii
+
+/** Bet spots of a rendered table drawn at `img`. Returns the outline of the printed grid. */
+function artSpots(art: TableArt, img: Rect, spots: Map<BetKey, Spot>): Quad {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [key, s] of Object.entries(art.spots)) {
+    const at = (i: number): Pt => ({ x: img.x + s.q[i * 2] * img.w, y: img.y + s.q[i * 2 + 1] * img.h });
+    const quad: Quad = [at(0), at(1), at(2), at(3)];
+    const w = (quad[1].x - quad[0].x + quad[2].x - quad[3].x) / 2;
+    const h = (quad[3].y - quad[0].y + quad[2].y - quad[1].y) / 2;
+    spots.set(key as BetKey, { quad, cx: img.x + s.c[0] * img.w, cy: img.y + s.c[1] * img.h, w, h, scale: 1, rotated: h > w * 1.5 });
+    for (const p of quad) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  }
+  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+}
+const boundsOf = (q: Quad): Rect => ({ x: q[0].x, y: q[0].y, w: q[1].x - q[0].x, h: q[3].y - q[0].y });
+
 export function computeLayout(width: number, height: number): Layout {
   const orientation = width / height < 0.9 ? 'portrait' : 'landscape';
   const bottom = orientation === 'portrait' ? CHROME.bottomPortrait : CHROME.bottomLandscape;
   const play: Rect = { x: 0, y: CHROME.top, w: width, h: Math.max(200, height - CHROME.top - bottom) };
   const spots = new Map<BetKey, Spot>();
+
+  // Rendered tables keep their proportions, so very short screens fall back to the drawn table.
+  if (orientation === 'landscape' && TABLE_ART && play.h >= 420) {
+    const art = TABLE_ART.landscape;
+    // Like the reference: the table spans the screen and its near rail meets the tray.
+    let imgW = Math.min(width * 1.04, 1760);
+    let imgH = (imgW * art.h) / art.w;
+    const maxVisible = play.h * 0.5;
+    if (imgH * (art.near - art.far) > maxVisible) {
+      imgH = maxVisible / (art.near - art.far);
+      imgW = (imgH * art.w) / art.h;
+    }
+    const image: Rect = { x: (width - imgW) / 2, y: play.y + play.h + 5 - imgH * art.near, w: imgW, h: imgH };
+    const quad = artSpots(art, image, spots);
+    // The wheel stands on the floor behind the table, its foot hidden by the far rail.
+    const farY = image.y + imgH * art.far;
+    const wheelTop = play.y + 40; // clear of the status pill
+    const r = clamp((farY - wheelTop) / (WHEEL_UP + WHEEL_DOWN - RAIL_OVERLAP), 70, Math.min(300, width * 0.26));
+    const wheel = { cx: width / 2, cy: farY - (WHEEL_DOWN - RAIL_OVERLAP) * r, r };
+    return { orientation, perspective: true, width, height, play, wheel, wheelFocus: wheel, table: { quad, bounds: boundsOf(quad), image }, spots };
+  }
 
   if (orientation === 'landscape') {
     const pad = clamp(width * 0.02, 14, 28);
@@ -92,11 +136,24 @@ export function computeLayout(width: number, height: number): Layout {
   // Portrait: 4.4 units wide (outside 0.7 · dozens 0.7 · 3 number columns), 14 rows tall.
   const statusH = 46;
   const minTable = 14 * 26;
-  let r = Math.min(width * 0.35, 170);
+  // A rendered table keeps its proportions, so the wheel gives up some height to it.
+  let r = Math.min(width * (TABLE_ART ? 0.26 : 0.35), 170);
   r = clamp(Math.min(r, (play.h - statusH - 18 - minTable) / WHEEL_HEIGHT), 64, 170);
-  const wheelH = r * WHEEL_HEIGHT + 10;
+  const wheelH = r * WHEEL_HEIGHT + (TABLE_ART ? 2 : 10);
   const tableTop = play.y + statusH + wheelH;
-  const tableH = play.y + play.h - tableTop - 8;
+  const tableH = play.y + play.h - tableTop - (TABLE_ART ? 3 : 8);
+  const wheelAt = { cx: width / 2, cy: play.y + statusH + WHEEL_RIM * r * WHEEL_TILT + 2, r };
+  const focusR = Math.min(width * 0.45, (play.h * 0.62) / WHEEL_HEIGHT);
+  const wheelFocus = { cx: width / 2, cy: play.y + play.h * 0.4, r: focusR };
+
+  if (TABLE_ART) {
+    // Top-down render, fitted whole into the space under the wheel.
+    const art = TABLE_ART.portrait;
+    const k = Math.min((width - 12) / art.w, tableH / art.h);
+    const image: Rect = { x: (width - art.w * k) / 2, y: tableTop + (tableH - art.h * k) / 2, w: art.w * k, h: art.h * k };
+    const quad = artSpots(art, image, spots);
+    return { orientation, perspective: false, width, height, play, wheel: wheelAt, wheelFocus, table: { quad, bounds: boundsOf(quad), image }, spots };
+  }
   const tableW = Math.min(width - 28, tableH * 0.9);
   const ux = tableW / 4.4;
   const uy = tableH / 14;
@@ -122,10 +179,7 @@ export function computeLayout(width: number, height: number): Layout {
     { x: x0, y: tableTop }, { x: x0 + tableW, y: tableTop },
     { x: x0 + tableW, y: tableTop + tableH }, { x: x0, y: tableTop + tableH },
   ];
-  const wheel = { cx: width / 2, cy: play.y + statusH + WHEEL_RIM * r * WHEEL_TILT + 2, r };
-  const focusR = Math.min(width * 0.45, (play.h * 0.62) / WHEEL_HEIGHT);
-  const wheelFocus = { cx: width / 2, cy: play.y + play.h * 0.4, r: focusR };
-  return { orientation, perspective: false, width, height, play, wheel, wheelFocus, table: { quad, bounds }, spots };
+  return { orientation, perspective: false, width, height, play, wheel: wheelAt, wheelFocus, table: { quad, bounds }, spots };
 }
 
 export const flat = (q: readonly Pt[]) => q.flatMap((p) => [p.x, p.y]);

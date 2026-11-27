@@ -18,15 +18,30 @@
   color-scheme: dark;
 }
 :root[data-theme='classic'] {
-  --geode: #18181b;
-  --red: #d5202f;
+  --geode: #0b0b0d;
+  --quartz: #f4f3ec;
+  --quartz-dim: rgba(244, 243, 236, 0.64);
+  --red: #c8151f;
   --black: #111114;
-  --green: #1aa04c;
+  --green: #128a3a;
   --champagne: #e9c98a;
-  --rail-a: #7a3f1c;
-  --rail-b: #2a1206;
+  --rail-a: #6a2810;
+  --rail-b: #2c1007;
   --well: #0b0705;
   --panel: rgba(14, 12, 12, 0.8);
+}
+/* wood and smoked glass instead of amethyst */
+:root[data-theme='classic'] .status { background: linear-gradient(180deg, rgba(38, 36, 34, 0.94), rgba(8, 8, 9, 0.94)); }
+/* the history board stands in a wooden frame, like the one behind the table in a casino */
+:root[data-theme='classic'] .history {
+  border: 3px solid #4f1d0c; border-radius: 8px; background: #050505;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 0 0 1px #1c0a04, 0 8px 18px rgba(0, 0, 0, 0.6);
+}
+:root[data-theme='classic'] .bottombar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 14%),
+    linear-gradient(180deg, #7a3013, var(--rail-a) 30%, var(--rail-b) 100%);
+  border-top-color: rgba(0, 0, 0, 0.6);
 }
 
 * { box-sizing: border-box; }

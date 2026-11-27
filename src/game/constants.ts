@@ -27,15 +27,30 @@ export const PALETTE = {
   champagne: 0xf2c879,
 } as const;
 
+/** The look. Classic (wood, felt, rendered in Blender) is the default; `?theme=crystal` is the purple reskin. */
+export type ThemeName = 'classic' | 'crystal';
+const themeName: ThemeName =
+  typeof location !== 'undefined' && new URLSearchParams(location.search).get('theme') === 'crystal' ? 'crystal' : 'classic';
+
 export const CHIP_VALUES = [0.5, 1, 5, 25, 100] as const;
 export type ChipValue = (typeof CHIP_VALUES)[number];
-export const CHIP_COLORS: Record<ChipValue, { face: number; edge: number; text: number }> = {
+type ChipColors = Record<ChipValue, { face: number; edge: number; text: number }>;
+const CRYSTAL_CHIPS: ChipColors = {
   0.5: { face: 0xb9b2d6, edge: 0xede7ff, text: 0x170e2b },
   1: { face: 0x5fd3c6, edge: 0xd9fffa, text: 0x0f2b29 },
   5: { face: 0xe0315f, edge: 0xffd1dc, text: 0xffffff },
   25: { face: 0x7a5cff, edge: 0xdcd3ff, text: 0xffffff },
   100: { face: 0xf2c879, edge: 0xfff3d6, text: 0x3a2508 },
 };
+// The colours players already know from a casino floor: blue 1, red 5, green 25, black 100.
+const CLASSIC_CHIPS: ChipColors = {
+  0.5: { face: 0xd9d6cf, edge: 0x8a8f9c, text: 0x1a1a1e },
+  1: { face: 0x2447b8, edge: 0xf2f2f2, text: 0xffffff },
+  5: { face: 0xc8151f, edge: 0xf2f2f2, text: 0xffffff },
+  25: { face: 0x1f8a3c, edge: 0xf2f2f2, text: 0xffffff },
+  100: { face: 0x17171a, edge: 0xf2f2f2, text: 0xffffff },
+};
+export const CHIP_COLORS: ChipColors = themeName === 'classic' ? CLASSIC_CHIPS : CRYSTAL_CHIPS;
 
 export const LIMITS = { minBet: 0.5, maxStraight: 100, maxOutside: 500, maxTotal: 1000 };
 export const START_BALANCE = 1000;
@@ -105,10 +120,10 @@ export const TIMING = {
 export const WIN_TIERS = { big: 15, mega: 40, epic: 100 } as const;
 
 // ---------- themes ----------
-// Every material colour the scene uses. `?theme=classic` swaps the crystal look for green felt
-// and walnut, which is how a studio reskins one game engine for another brand.
+// Every material colour the scene uses. `?theme=crystal` swaps the wood and green felt for the
+// purple crystal look, which is how a studio reskins one game engine for another brand.
 export interface Theme {
-  name: 'crystal' | 'classic';
+  name: ThemeName;
   room: [inner: number, mid: number, outer: number];
   lattice: number;
   felt: [top: number, bottom: number];
@@ -149,26 +164,22 @@ const CRYSTAL: Theme = {
 
 const CLASSIC: Theme = {
   name: 'classic',
-  room: [0x3a3a40, 0x18181b, 0x060607],
+  room: [0x34343a, 0x151517, 0x050506],
   lattice: 0xffffff,
-  felt: [0x23884e, 0x115a31],
-  rail: [0x7a3f1c, 0x2a1206],
+  felt: [0x1f7a36, 0x12551f],
+  rail: [0x6e2a10, 0x2a0f06],
   trim: 0xe9c98a,
-  line: 0xffffff,
-  red: 0xd5202f,
-  black: 0x111114,
-  green: 0x1aa04c,
-  wheelRim: [0xa85f2c, 0x3a1a0a],
-  wheelSide: [0x1e0d04, 0x8a4a22],
-  bowl: [0x2a1206, 0x9a5a2a],
-  cone: [0xe2c79a, 0x7a5a36],
+  line: 0xf4f3ec,
+  red: 0xc8151f,
+  black: 0x0e0e10,
+  green: 0x128a3a,
+  wheelRim: [0x7e3214, 0x34120a],
+  wheelSide: [0x220c05, 0x6e2a10],
+  bowl: [0x9a7448, 0xd6ae7e],
+  cone: [0xe2c08e, 0x8a6a42],
   pocket: [0x16161a, 0x1e1e24],
   metal: [0x5c3d20, 0xffe9d2, 0xc98a5c],
-  gem: [0xffffff, 0xf2d6b4, 0xa86a3c],
+  gem: [0xeafffc, 0x8af5e8, 0x2a9d8f],
 };
 
-const themeName =
-  typeof location !== 'undefined' && new URLSearchParams(location.search).get('theme') === 'classic'
-    ? 'classic'
-    : 'crystal';
 export const THEME: Theme = themeName === 'classic' ? CLASSIC : CRYSTAL;

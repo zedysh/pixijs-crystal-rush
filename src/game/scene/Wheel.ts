@@ -10,7 +10,7 @@ import gsap from 'gsap';
 import { PALETTE, THEME, WHEEL_ORDER, colorOf } from '../constants';
 import { WHEEL_RIM, WHEEL_THICK, WHEEL_TILT } from './layout';
 import { BITMAP_FONT, FONT_DISPLAY } from './textures';
-import { WHEEL_RENDER, type WheelTextures } from './wheelAssets';
+import { WHEEL_ART, type RenderMeta, type WheelTextures } from './art';
 
 const R = 200; // design radius; the whole wheel is scaled to the layout
 const RO = R * WHEEL_RIM; // outer rim
@@ -19,7 +19,7 @@ const STEP = (Math.PI * 2) / WHEEL_ORDER.length;
 const NUM_IN = 128, NUM_OUT = 154, POCKET_IN = 100;
 const TRACK_R = 178, REST_R = 114, BALL_R = 7;
 const ROTOR_SPEED = 0.32; // rad/s, clockwise
-const GEM_Y = -61; // crystal centre above the wheel axis, in design px
+const VECTOR_GEM_Y = -61; // crystal centre above the wheel axis on the vector wheel, in design px
 
 const pocketAngle = (n: number) => -Math.PI / 2 + WHEEL_ORDER.indexOf(n as (typeof WHEEL_ORDER)[number]) * STEP;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
@@ -30,8 +30,11 @@ export class Wheel extends Container {
   private rotor = new Container();
   private baseArt = new Graphics();
   private rotorArt = new Container();
+  private numbers = new Container();
+  private gemY = VECTOR_GEM_Y;
   private turretArt = new Graphics();
   private gemGlow = new Graphics();
+  private lighting = new Graphics();
   private rendered = false;
   private markers = new Container();
   private turret = new Container();
@@ -120,7 +123,7 @@ export class Wheel extends Container {
   private buildRotor() {
     const T = THEME;
     const face = this.rotorArt;
-    const numbers = new Container();
+    const numbers = this.numbers;
     const g = new Graphics();
     g.circle(0, 0, NUM_OUT + 6).fill(0x08040f);
     WHEEL_ORDER.forEach((n, i) => {
@@ -200,7 +203,7 @@ export class Wheel extends Container {
         { offset: 0.55, color: 'rgba(0,0,0,0)' }, { offset: 1, color: 'rgba(0,0,0,0.42)' },
       ],
     });
-    const g = new Graphics().circle(0, 0, NUM_OUT + 6).fill(shade);
+    const g = this.lighting.circle(0, 0, NUM_OUT + 6).fill(shade);
     // a soft specular streak on the lacquered rim
     g.moveTo(Math.cos(-2.5) * 201, Math.sin(-2.5) * 201)
       .arc(0, 0, 201, -2.5, -1.75)
@@ -255,48 +258,52 @@ export class Wheel extends Container {
     });
     this.gemGlow.circle(0, 0, 60).fill(glow);
     this.gemGlow.blendMode = 'add';
-    this.gemGlow.position.set(0, GEM_Y);
+    this.gemGlow.position.set(0, this.gemY);
     this.gemGlow.zIndex = 4;
     this.gemGlow.alpha = 0.32;
     this.gemGlow.scale.set(0.7);
     this.addChild(this.gemGlow);
-    if (THEME.name === 'crystal') gsap.to(this.gemGlow, { alpha: 0.5, duration: 1.8, repeat: -1, yoyo: true, ease: 'sine.inOut' });
-    else this.gemGlow.visible = false;
+    gsap.to(this.gemGlow, { alpha: 0.5, duration: 1.8, repeat: -1, yoyo: true, ease: 'sine.inOut' });
   }
 
   /** Screen position of the crystal, where the lightning starts. */
   gemPoint() {
-    return this.toGlobal({ x: 0, y: GEM_Y });
+    return this.toGlobal({ x: 0, y: this.gemY });
   }
 
-  /** Swap the vector art for the Blender renders. The numbers, ball and lighting stay live. */
+  /** Swap the vector art for the Blender renders. The ball, strike markers and lighting stay live. */
   useRenders(tex: WheelTextures) {
     if (this.rendered) return;
     this.rendered = true;
-    const place = (texture: WheelTextures['base'], m: { w: number; ax: number; ay: number; pxPerUnit: number }) => {
+    const place = (texture: WheelTextures['base'], m: RenderMeta) => {
       const s = new Sprite(texture);
       s.anchor.set(m.ax, m.ay);
       s.scale.set((m.w / texture.width) * (100 / m.pxPerUnit)); // either size variant lands at design scale
       return s;
     };
-    const base = place(tex.base, WHEEL_RENDER.base);
+    const base = place(tex.base, WHEEL_ART.base);
     base.zIndex = -1;
     this.addChild(base);
     this.baseArt.visible = false;
 
-    this.rotor.addChildAt(place(tex.rotor, WHEEL_RENDER.rotor), 0);
+    this.rotor.addChildAt(place(tex.rotor, WHEEL_ART.rotor), 0);
     this.rotorArt.visible = false;
 
-    this.turret.addChild(place(tex.turret, WHEEL_RENDER.turret));
+    this.turret.addChild(place(tex.turret, WHEEL_ART.turret));
     this.turretArt.visible = false;
+    this.numbers.visible = !WHEEL_ART.bakedNumbers;
+    this.lighting.alpha = 0.45; // the renders carry their own light; keep a hint so the spin reads
+    this.gemY = WHEEL_ART.gemY;
+    this.gemGlow.position.set(0, this.gemY);
   }
 
   private buildBall() {
+    const ivory = THEME.name === 'classic';
     const body = new Graphics()
-      .circle(0, 0, BALL_R).fill(0xf4f1ff)
-      .circle(1.5, 2, BALL_R - 2).fill({ color: 0xb9b2d6, alpha: 0.55 })
+      .circle(0, 0, BALL_R).fill(ivory ? 0xf7f4ea : 0xf4f1ff)
+      .circle(1.5, 2, BALL_R - 2).fill({ color: ivory ? 0xb8b0a0 : 0xb9b2d6, alpha: 0.55 })
       .circle(-2.2, -2.4, 2.6).fill(0xffffff)
-      .circle(0, 0, BALL_R).stroke({ width: 1, color: 0x8a80ad, alpha: 0.9 });
+      .circle(0, 0, BALL_R).stroke({ width: 1, color: ivory ? 0x6e675c : 0x8a80ad, alpha: 0.9 });
     this.ball.addChild(body);
   }
 

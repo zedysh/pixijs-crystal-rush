@@ -3,7 +3,7 @@
 // Only the Pixi features this game uses are registered (see skipExtensionImports below).
 import 'pixi.js/events';
 import 'pixi.js/filters';
-import { Application, Container, FillGradient, Graphics, Sprite, type Filter, type Renderer } from 'pixi.js';
+import { Application, Container, FillGradient, Graphics, Sprite, type Filter, type Renderer, type Texture } from 'pixi.js';
 import gsap from 'gsap';
 import { type BetKey, type Bets, PALETTE, THEME, TIMING } from '../constants';
 import type { Strike } from '../protocol';
@@ -14,7 +14,7 @@ import { Table } from './Table';
 import { Wheel } from './Wheel';
 import { BANNER_H, BANNER_W, WinBanner, type Tier } from './WinBanner';
 import { FONT_DISPLAY, FONT_UI, type GameTextures, createTextures, installBitmapFont } from './textures';
-import { loadWheelTextures } from './wheelAssets';
+import { TABLE_ART, WHEEL_SMALL_UNTIL, loadFloorTexture, loadTableTexture, loadWheelTextures } from './art';
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -35,6 +35,9 @@ export class GameScene {
   private textures!: GameTextures;
   private bg = new Graphics();
   private room = new Container(); // static backdrop, flattened to one texture
+  private floor: Sprite | null = null;
+  private floorTexture: Texture | null = null;
+  private tablesRequested = new Set<Layout['orientation']>();
   private world = new Container(); // shaken as one
   private wheelHolder = new Container();
   private wheel!: Wheel;
@@ -107,6 +110,11 @@ export class GameScene {
     this.lightning.dimmer.eventMode = 'none';
     this.applyQuality(this.quality);
 
+    // The classic look is made of renders: give them a moment to arrive so the first frame is the
+    // finished scene. On a slow line the drawn table and wheel start the game and are swapped later.
+    if (TABLE_ART) await Promise.race([this.loadClassicArt(), wait(3500)]);
+    if (this.destroyed) return;
+
     this.app.renderer.on('resize', () => this.relayout());
     this.relayout();
 
@@ -136,9 +144,9 @@ export class GameScene {
    * (the vector one is already on screen), the Spine runtime with its coin, and the sounds.
    */
   private loadExtras() {
-    if (THEME.name === 'crystal') {
+    if (!TABLE_ART) {
       const dpr = this.resolutionFor(this.quality);
-      loadWheelTextures(dpr * this.layout.wheel.r <= 270)
+      loadWheelTextures(dpr * this.layout.wheel.r <= WHEEL_SMALL_UNTIL)
         .then((tex) => { if (!this.destroyed) this.wheel.useRenders(tex); })
         .catch((err) => console.warn('Wheel renders not loaded, keeping the vector wheel', err));
     }
@@ -149,6 +157,28 @@ export class GameScene {
         .then((coin) => { if (!this.destroyed) this.banner.setCoin(coin); })
         .catch((err) => console.warn('Spine coin not loaded, continuing without it', err));
     });
+  }
+
+  /** Floor, the table for this orientation and the wheel, in parallel. */
+  private async loadClassicArt() {
+    const L = computeLayout(this.app.screen.width, this.app.screen.height);
+    const dpr = this.resolutionFor(this.quality);
+    const quiet = (job: Promise<unknown>) => job.catch((err) => console.warn('Render not loaded, drawing that part instead', err));
+    await Promise.all([
+      quiet(loadFloorTexture(L.orientation === 'portrait' || this.quality === 'low').then((t) => { this.floorTexture = t; })),
+      quiet(this.loadTable(L)),
+      quiet(loadWheelTextures(dpr * L.wheel.r <= WHEEL_SMALL_UNTIL).then((tex) => { if (!this.destroyed) this.wheel.useRenders(tex); })),
+    ]);
+    if (this.layout && !this.destroyed) this.relayout(); // arrived after the first frame
+  }
+
+  private async loadTable(L: Layout) {
+    const image = L.table.image;
+    if (!TABLE_ART || !image || this.tablesRequested.has(L.orientation)) return;
+    this.tablesRequested.add(L.orientation);
+    const small = image.w * this.resolutionFor(this.quality) <= TABLE_ART[L.orientation].w * 0.6;
+    const texture = await loadTableTexture(L.orientation, small);
+    if (!this.destroyed) this.table.setArt(L.orientation, texture);
   }
 
   private onVisibility = () => {
@@ -191,6 +221,10 @@ export class GameScene {
     if (width < 10 || height < 10) return;
     this.layout = computeLayout(width, height);
     const L = this.layout;
+    if (L.table.image && !this.tablesRequested.has(L.orientation)) {
+      // the device was turned: fetch the other table, keep playing on the drawn one meanwhile
+      this.loadTable(L).then(() => { if (!this.destroyed) this.relayout(); }).catch(() => undefined);
+    }
 
     this.drawRoom(width, height, L);
     this.room.cacheAsTexture({ resolution: 1, antialias: true });
@@ -209,6 +243,10 @@ export class GameScene {
   private drawRoom(width: number, height: number, L: Layout) {
     const T = THEME;
     const g = this.bg.clear();
+    if (this.floorTexture) {
+      this.drawFloor(width, height, L, this.floorTexture);
+      return;
+    }
     g.rect(0, 0, width, height).fill(T.room[2]);
     const spot = new FillGradient({
       type: 'radial',
@@ -229,6 +267,35 @@ export class GameScene {
         if (alpha < 0.008) continue;
         g.regularPoly(x, y, s * 0.94, 6, 0).stroke({ width: 1, color: T.lattice, alpha });
       }
+    }
+  }
+
+  /** The rendered floor, lit where the wheel stands and falling into darkness at the edges. */
+  private drawFloor(width: number, height: number, L: Layout, texture: Texture) {
+    if (!this.floor) {
+      this.floor = new Sprite(texture);
+      this.floor.anchor.set(0.5);
+      this.room.addChildAt(this.floor, 0);
+    }
+    this.floor.scale.set(Math.max(width / texture.width, height / texture.height) * 1.04);
+    this.floor.position.set(width / 2, height / 2);
+    const radial = (stops: [number, string][], outerRadius = 0.5) => new FillGradient({
+      type: 'radial',
+      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 }, outerRadius,
+      colorStops: stops.map(([offset, color]) => ({ offset, color })),
+    });
+    const g = this.bg;
+    const { wheel } = L;
+    g.ellipse(wheel.cx, wheel.cy + wheel.r * 0.4, Math.max(width * 0.5, wheel.r * 3), wheel.r * 2.4)
+      .fill(radial([[0, 'rgba(255,250,240,0.2)'], [0.5, 'rgba(255,250,240,0.07)'], [1, 'rgba(255,250,240,0)']]));
+    g.rect(0, 0, width, height)
+      .fill(radial([[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.18)'], [1, 'rgba(0,0,0,0.78)']], 0.74));
+    const t = L.table.image;
+    if (t) {
+      // the table's shadow on the floor
+      g.ellipse(t.x + t.w / 2, t.y + t.h * 0.6, t.w * 0.54, t.h * 0.6)
+        .fill(radial([[0, 'rgba(0,0,0,0.8)'], [0.8, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]));
     }
   }
 
@@ -293,7 +360,7 @@ export class GameScene {
     this.lightning.dim(true);
     // The crystal on the wheel gathers light, then throws it at the numbers.
     const lead = TIMING.strikeLead / 1000;
-    const crystal = THEME.name === 'crystal' && !this.wheelFocused;
+    const crystal = !this.wheelFocused;
     if (crystal) this.lightning.charge(this.wheel.gemPoint(), lead, this.wheelHolder.scale.x);
     sfx.play('charge', lead);
     sfx.tension(1, lead);

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Application } from 'pixi.js';
 import { Wheel } from '../game/scene/Wheel';
 import { installBitmapFont, FONT_DISPLAY } from '../game/scene/textures';
+import { loadWheelTextures } from '../game/scene/art';
 
 interface Args { number: number; spinMs: number; strikes: string; size: number }
 
@@ -35,6 +36,8 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
       app.stage.addChild(wheel);
       app.ticker.add(() => wheel!.update());
       wheelRef.current = wheel;
+      // the vector wheel is on screen at once; the Blender renders replace it when they arrive
+      loadWheelTextures(false).then((tex) => wheel?.useRenders(tex)).catch(() => undefined);
       applyStrikes(wheel, strikesRef.current);
     })();
     return () => { ready.then(() => app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true })); };

@@ -1,7 +1,9 @@
 // The betting table: lacquered rail, felt, printed layout, one hit polygon per bet spot,
 // stacked chips, hover coverage, crystal strike plates and result highlights.
 // Rebuilt on resize, never per frame. Works for both the perspective and the flat layout.
-import { BitmapText, Container, FillGradient, Graphics, Polygon, Sprite, Text, type FederatedPointerEvent } from 'pixi.js';
+// The cloth is either one rendered sprite (classic look) or drawn here with Graphics; the hit
+// areas, chips and highlights are the same code in both cases.
+import { BitmapText, Container, FillGradient, Graphics, Polygon, Sprite, Text, type FederatedPointerEvent, type Texture } from 'pixi.js';
 import gsap from 'gsap';
 import {
   type BetKey, type Bets, CHIP_VALUES, OUTSIDE_LABELS, PALETTE, THEME, type OutsideBet, colorOf, coveredNumbers,
@@ -19,6 +21,9 @@ export class Table extends Container {
   // Rail, felt, printed layout and labels never change between resizes, so they are flattened
   // into one texture: one quad per frame instead of hundreds of shapes and a dozen texts.
   private still = new Container();
+  private artSprite = new Sprite();
+  private art: Partial<Record<Layout['orientation'], Texture>> = {};
+  private rendered = false; // the cloth on screen is the render, not the drawn one
   private surface = new Graphics();
   private print = new Graphics();
   private labels = new Container();
@@ -40,11 +45,16 @@ export class Table extends Container {
     super();
     this.chipLayer.sortableChildren = true;
     this.still.addChild(this.surface, this.print, this.labels);
-    this.addChild(this.still, this.hitLayer, this.coverLayer, this.resultLayer, this.chipLayer, this.plateLayer);
-    for (const layer of [this.still, this.coverLayer, this.chipLayer, this.plateLayer, this.resultLayer]) {
+    this.addChild(this.artSprite, this.still, this.hitLayer, this.coverLayer, this.resultLayer, this.chipLayer, this.plateLayer);
+    for (const layer of [this.artSprite, this.still, this.coverLayer, this.chipLayer, this.plateLayer, this.resultLayer]) {
       layer.eventMode = 'none';
       layer.interactiveChildren = false;
     }
+  }
+
+  /** Hand over a rendered table. It shows from the next build() for that orientation. */
+  setArt(orientation: Layout['orientation'], texture: Texture) {
+    this.art[orientation] = texture;
   }
 
   build(layout: Layout, bets: Bets, strikes: Strike[]) {
@@ -57,11 +67,24 @@ export class Table extends Container {
     this.stacks.clear();
     this.plates.clear();
 
-    this.drawSurface(layout);
+    const image = layout.table.image;
+    const texture = image ? this.art[layout.orientation] : undefined;
+    this.rendered = !!texture;
+    this.artSprite.visible = this.rendered;
+    this.still.visible = !this.rendered;
     this.print.clear();
+    if (texture && image) {
+      this.artSprite.texture = texture;
+      this.artSprite.position.set(image.x, image.y);
+      this.artSprite.setSize(image.w, image.h);
+    } else {
+      this.drawSurface(layout);
+    }
     for (const [key, spot] of layout.spots) this.addSpot(key, spot);
-    this.still.cacheAsTexture({ resolution: this.cacheResolution, antialias: true });
-    this.still.updateCacheTexture();
+    if (!this.rendered) {
+      this.still.cacheAsTexture({ resolution: this.cacheResolution, antialias: true });
+      this.still.updateCacheTexture();
+    }
     this.setBets(bets, false);
     strikes.forEach((s) => this.addPlate(s, false));
   }
@@ -109,9 +132,10 @@ export class Table extends Container {
     const n = isNumber ? Number(key.slice(2)) : -1;
     const pts = flat(spot.quad);
 
+    const draw = !this.rendered; // a rendered cloth already carries its print and labels
     // printed layout: one Graphics for every line and oval
-    this.print.poly(pts).stroke({ width: 1.6, color: T.line, alpha: 0.85, join: 'round' });
-    if (isNumber) {
+    if (draw) this.print.poly(pts).stroke({ width: 1.6, color: T.line, alpha: 0.85, join: 'round' });
+    if (draw && isNumber) {
       const c = colorOf(n);
       const color = c === 'red' ? T.red : c === 'green' ? T.green : T.black;
       const rx = spot.w * 0.4;
@@ -143,7 +167,9 @@ export class Table extends Container {
     this.hitLayer.addChild(hit);
 
     const minSide = Math.min(spot.w, spot.h);
-    if (isNumber) {
+    if (!draw) {
+      // nothing to print
+    } else if (isNumber) {
       const num = new BitmapText({ text: String(n), style: { fontFamily: BITMAP_FONT, fontSize: Math.max(11, minSide * 0.42) } });
       num.anchor.set(0.5);
       num.position.set(spot.cx, spot.cy);
@@ -175,7 +201,7 @@ export class Table extends Container {
     const hover = new Graphics()
       .poly(flat(inset(spot.quad, 1.5)))
       .fill({ color: 0xffffff, alpha: 0.18 })
-      .stroke({ width: 2, color: PALETTE.shard, alpha: 0.95, join: 'round' });
+      .stroke({ width: 2, color: T.name === 'classic' ? 0xffffff : PALETTE.shard, alpha: 0.95, join: 'round' });
     hover.alpha = 0;
     this.coverLayer.addChild(hover);
     this.views.set(key, { key, spot, hover });

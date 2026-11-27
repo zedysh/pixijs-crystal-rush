@@ -1,6 +1,8 @@
 # Crystal Rush
 
-An auto-roulette game with crystal multiplier strikes, built on a live-casino frontend stack: **React + TypeScript, PixiJS v8, Spine, Redux Toolkit, Storybook, WebSockets and Vite**.
+An auto-roulette game with crystal multiplier strikes, built on a live-casino frontend stack: **React + TypeScript, PixiJS v8, Spine, Redux Toolkit, Storybook, WebSockets and Vite**. The wheel, table and floor are modelled and rendered in Blender, then composited and animated in 2D.
+
+![The table on desktop](docs/classic-table.webp)
 
 Before every spin, 1–10 numbers are struck by lightning and charged with a 50×–500× multiplier. A straight-up bet on a struck number pays that multiple; an unstruck straight-up pays 29:1, and outside bets pay as usual.
 
@@ -19,7 +21,7 @@ npm run storybook           # component library on http://localhost:6006
 npm run build               # type-check + production build (deploys as a static site)
 ```
 
-URL options: `?bet=6` shortens the betting window to 6 s; `?server=ws://…` connects to a WebSocket server; `?theme=classic` swaps the skin; `?noauto` turns the quality governor off; `?debug` exposes `window.__crystal` (scene + store).
+URL options: `?bet=6` shortens the betting window to 6 s; `?server=ws://…` connects to a WebSocket server; `?theme=crystal` swaps the skin; `?noauto` turns the quality governor off; `?debug` exposes `window.__crystal` (scene + store).
 
 ## Architecture
 
@@ -43,16 +45,17 @@ React (DOM chrome) ──▶ Redux Toolkit store ◀── GameController ◀─
 
 | Area | Where | Notes |
 | --- | --- | --- |
-| Wheel | `src/game/scene/Wheel.ts`, `blender/` | Three Blender renders (base, rotor, turret) composited in 2D: the top-down rotor is squashed by the camera tilt and spun, the ball is simulated in polar coordinates and depth-sorted against the turret. A vector wheel is on screen first and the renders swap in when they arrive. |
-| Table | `src/game/scene/Table.ts`, `layout.ts` | Landscape is a real perspective projection, so every bet spot is a quad with a polygon hit area. The static rail, felt and print are flattened to one texture. Portrait switches to a flat vertical table. |
+| Wheel | `src/game/scene/Wheel.ts`, `blender/` | Three Blender renders (base, rotor, turret) composited in 2D: the top-down rotor is squashed by the camera tilt and spun, the ball is simulated in polar coordinates and depth-sorted against the turret. If the renders are slow to arrive, a vector wheel starts the game and is swapped out. |
+| Table | `src/game/scene/Table.ts`, `layout.ts`, `art.ts` | The cloth is one rendered sprite per orientation (perspective on desktop, top-down on phones). Blender exports every bet spot's corners as seen by the render camera (`layout.json`), so each spot is a quad with a polygon hit area that sits on the print to the pixel. The same table can be drawn with Graphics instead: that is the fallback on very short screens and the whole crystal theme. |
+| Art pipeline | `blender/classic_build.py`, `classic_render.py`, `scripts/process-classic-renders.py` | One script builds the scene, one renders the passes and the spot layout, one crops, compresses and writes the metadata the game reads. Re-skinning the game is a re-render, not a rewrite. |
 | Strikes | `src/game/scene/Effects.ts` | The crystal on the wheel gathers light, then throws midpoint-displacement lightning at each number. Shards and sparks come from a pooled `ParticleContainer` (one atlas, one draw call). |
 | Plates | `Table.addPlate` | Hexagon crystals with `FillGradient`, `BitmapText` multipliers, `GlowFilter` in HD mode; struck bets tuck into the cell corner. |
 | Win | `src/game/scene/WinBanner.ts` | Spine coin (official `spine-pixi-v8` runtime), tiered count-up (win / big / mega / epic), winning number with colour and parity, tap to skip, coin shower. |
 | Audio | `src/game/audio.ts` | Chip sounds from one audio sprite, everything else synthesised with Web Audio, both through a generated-impulse reverb. A quiet pad opens up while the crystal strikes. |
-| Themes | `THEME` in `constants.ts` | `?theme=classic` reskins every material (green felt, walnut, copper) from one token object. |
+| Themes | `THEME` in `constants.ts` | Classic (mahogany, green felt, copper) is the default. `?theme=crystal` reskins every material from one token object and draws the table in code, with its own wheel renders. |
 | Stories | `src/stories/` | Every chrome component, plus a live PixiJS wheel story you can spin from Controls. |
 
-![Wheel styleframe rendered in Blender](docs/wheel-styleframe.webp)
+![Wheel styleframe rendered in Blender](docs/classic-wheel-styleframe.webp)
 
 ## Performance
 
@@ -63,11 +66,12 @@ Measured on the production build. "Critical" means what has to arrive before the
 | Critical JS + CSS (gzip) | 349 KB | 286 KB |
 | Font files shipped | 36 | 8 (Latin subsets, 4 weights) |
 | Spine atlas | 144 KB PNG, on the critical path | 37 KB WebP, loaded when idle |
-| Wheel art | drawn at runtime | 53 KB (phone) or 114 KB (desktop) WebP, after first frame |
+| Scene art (wheel, table, floor) | drawn at runtime | WebP in two sizes: about 330 KB on a phone, 390 KB on a 1x desktop, 640 KB on a 2x desktop, fetched in parallel with the fonts |
 
 **Load**
 - The HTML itself paints a splash before any script runs; it fades when the scene is ready.
-- First frame needs only the engine, the UI and four font files. The rendered wheel, the Spine runtime (57 KB gzip) with its coin, the HD glow shader and the sound sprite all load after it; the game is playable without any of them.
+- First frame needs the engine, the UI, four font files and the scene renders. The renders get 3.5 s; after that the game starts on the drawn table and vector wheel and swaps the renders in when they land. The Spine runtime (57 KB gzip) with its coin, the HD glow shader and the sound sprite all load after the first frame; the game is playable without any of them.
+- Each render ships at full and half size. The scene picks by device pixels on screen, so a phone never downloads desktop textures. Wheel textures carry mipmaps, so the turning rotor does not shimmer.
 - Spine registers its render pipe on import, so loading it late means installing that pipe on the live renderer by hand (`spineCoin.ts`).
 - PixiJS runs with `skipExtensionImports`: only events and filters are registered. Its WebGPU and Canvas back ends stay in async chunks that are never fetched; the WebGL one is `modulepreload`ed.
 - UI libraries and GSAP sit in their own long-lived chunks; every asset is content-hashed and served `immutable`.
@@ -95,8 +99,8 @@ European single-zero wheel. Payouts: struck straight-up = multiplier:1, unstruck
 
 ## Assets and licences
 
-- **Wheel:** modelled and rendered for this project in Blender (Cycles). `blender/wheel_build.py` builds the scene, `blender/wheel_render.py` renders the passes.
-- **Table, chips, particles, plates:** generated at runtime from vector code. Fonts: Unbounded and Hanken Grotesk (OFL, via Fontsource).
+- **Wheel, table, floor:** modelled and rendered for this project in Blender (Cycles), all geometry and materials procedural, no third-party models or textures. `blender/classic_build.py` + `classic_render.py` make the default look, `wheel_build.py` + `wheel_render.py` the crystal wheel. The print on the cloth and wheel is set in Arial and Trebuchet MS from the machine that rendered it.
+- **Chips, particles, plates:** generated at runtime from vector code. Fonts: Unbounded and Hanken Grotesk (OFL, via Fontsource).
 - **Chip sounds:** Kenney "Casino Audio" (CC0), packed into one sprite by `scripts/build-audio-sprite.py`. All other sound is synthesised in code.
 - **Spine:** the coin skeleton and animation are Esoteric Software's official runtime example (`spine-runtimes/examples/coin`), re-skinned with original crystal art. Spine runtimes and examples are covered by the Spine Runtimes License; shipping a product with them needs a Spine Editor licence.
 
@@ -106,4 +110,5 @@ European single-zero wheel. Payouts: struck straight-up = multiplier:1, unstruck
 - Vitest for `engine.ts` payouts and a Monte-Carlo RTP simulation.
 - Playwright visual tests per game state (Storybook stories as fixtures).
 - Racetrack and neighbour bets, splits and corners, bet history panel.
-- KTX2/Basis textures for the wheel on low-memory phones; a rendered wheel for the classic theme.
+- KTX2/Basis textures for the renders on low-memory phones.
+- Rendered chips and a ball with a baked reflection, to match the table.
