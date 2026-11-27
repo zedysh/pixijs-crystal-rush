@@ -4,10 +4,13 @@
 //  - the side wall gives the rim thickness, a fixed light overlay shades the spinning rotor;
 //  - the turret and the ball stand upright on top and are depth-sorted against each other.
 // The rotor is drawn once, cached as a texture and turned by its transform.
-import { BitmapText, Container, FillGradient, Graphics, Text } from 'pixi.js';
+// The vector wheel shows instantly; useRenders() then swaps in the Blender-rendered sprites.
+import { BitmapText, Container, FillGradient, Graphics, Sprite, Text } from 'pixi.js';
+import gsap from 'gsap';
 import { PALETTE, THEME, WHEEL_ORDER, colorOf } from '../constants';
 import { WHEEL_RIM, WHEEL_THICK, WHEEL_TILT } from './layout';
 import { BITMAP_FONT, FONT_DISPLAY } from './textures';
+import { WHEEL_RENDER, type WheelTextures } from './wheelAssets';
 
 const R = 200; // design radius; the whole wheel is scaled to the layout
 const RO = R * WHEEL_RIM; // outer rim
@@ -16,13 +19,20 @@ const STEP = (Math.PI * 2) / WHEEL_ORDER.length;
 const NUM_IN = 128, NUM_OUT = 154, POCKET_IN = 100;
 const TRACK_R = 178, REST_R = 114, BALL_R = 7;
 const ROTOR_SPEED = 0.32; // rad/s, clockwise
+const GEM_Y = -61; // crystal centre above the wheel axis, in design px
 
 const pocketAngle = (n: number) => -Math.PI / 2 + WHEEL_ORDER.indexOf(n as (typeof WHEEL_ORDER)[number]) * STEP;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
 export class Wheel extends Container {
+  private under = new Container(); // floor shadow and the vector base, tilted
   private disc = new Container();
   private rotor = new Container();
+  private baseArt = new Graphics();
+  private rotorArt = new Container();
+  private turretArt = new Graphics();
+  private gemGlow = new Graphics();
+  private rendered = false;
   private markers = new Container();
   private turret = new Container();
   private ball = new Container();
@@ -40,6 +50,8 @@ export class Wheel extends Container {
     super();
     this.sortableChildren = true;
     this.disc.scale.y = WHEEL_TILT;
+    this.under.scale.y = WHEEL_TILT;
+    this.under.zIndex = -2;
     this.buildBase();
     this.buildRotor();
     this.rotor.addChild(this.markers);
@@ -49,18 +61,22 @@ export class Wheel extends Container {
     this.disc.addChild(this.ballShadow);
     this.buildTurret();
     this.buildBall();
+    this.buildGemGlow();
     this.disc.zIndex = 0;
     this.turret.zIndex = 2;
-    this.addChild(this.disc, this.turret, this.ball);
+    this.addChild(this.under, this.disc, this.turret, this.ball);
+    this.eventMode = 'none';
     this.placeBall();
   }
 
   /** Floor shadow, side wall, lacquered rim and the sloped bowl. */
   private buildBase() {
     const T = THEME;
-    const g = new Graphics();
-    g.circle(0, THICK + 26, RO + 14).fill({ color: 0x000000, alpha: 0.28 });
-    g.circle(0, THICK + 12, RO + 5).fill({ color: 0x000000, alpha: 0.35 });
+    const shadow = new Graphics();
+    shadow.circle(0, THICK + 26, RO + 14).fill({ color: 0x000000, alpha: 0.28 });
+    shadow.circle(0, THICK + 12, RO + 5).fill({ color: 0x000000, alpha: 0.35 });
+    this.under.addChild(shadow, this.baseArt);
+    const g = this.baseArt;
 
     // Side wall: a cylinder shaded across its width.
     const side = new FillGradient({
@@ -99,12 +115,12 @@ export class Wheel extends Container {
       g.poly([0, -9, 4, 0, 0, 9, -4, 0]).fill(T.metal[2]).stroke({ width: 1, color: T.metal[1], alpha: 0.9 });
       g.restore();
     }
-    this.disc.addChild(g);
   }
 
   private buildRotor() {
     const T = THEME;
-    const face = new Container();
+    const face = this.rotorArt;
+    const numbers = new Container();
     const g = new Graphics();
     g.circle(0, 0, NUM_OUT + 6).fill(0x08040f);
     WHEEL_ORDER.forEach((n, i) => {
@@ -168,10 +184,11 @@ export class Wheel extends Container {
       t.anchor.set(0.5);
       t.position.set(Math.cos(a) * 141.5, Math.sin(a) * 141.5);
       t.rotation = a + Math.PI / 2;
-      face.addChild(t);
+      numbers.addChild(t);
     });
     face.cacheAsTexture({ resolution: 3, antialias: true });
-    this.rotor.addChild(face);
+    numbers.cacheAsTexture({ resolution: 3, antialias: true });
+    this.rotor.addChild(face, numbers);
   }
 
   /** A fixed light over the spinning rotor: the wheel turns, the highlights stay put. */
@@ -195,7 +212,7 @@ export class Wheel extends Container {
   /** Upright turret: stacked cylinders with a faceted gem on top. */
   private buildTurret() {
     const T = THEME;
-    const g = new Graphics();
+    const g = this.turretArt;
     const metal = new FillGradient({
       end: { x: 1, y: 0 },
       colorStops: [
@@ -223,6 +240,55 @@ export class Wheel extends Container {
     g.poly([0, top, w, mid, 0, base, -w, mid]).stroke({ width: 1, color: 0xffffff, alpha: 0.8 });
     g.moveTo(-w, mid).lineTo(-3, mid + 2).lineTo(3, mid + 2).lineTo(w, mid).stroke({ width: 1, color: 0xffffff, alpha: 0.6 });
     this.turret.addChild(g);
+  }
+
+  /** Soft light around the crystal; it breathes at rest and flares when it fires. */
+  private buildGemGlow() {
+    const glow = new FillGradient({
+      type: 'radial',
+      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
+      colorStops: [
+        { offset: 0, color: 'rgba(210,255,250,0.95)' }, { offset: 0.25, color: 'rgba(138,245,232,0.5)' },
+        { offset: 1, color: 'rgba(138,245,232,0)' },
+      ],
+    });
+    this.gemGlow.circle(0, 0, 60).fill(glow);
+    this.gemGlow.blendMode = 'add';
+    this.gemGlow.position.set(0, GEM_Y);
+    this.gemGlow.zIndex = 4;
+    this.gemGlow.alpha = 0.32;
+    this.gemGlow.scale.set(0.7);
+    this.addChild(this.gemGlow);
+    if (THEME.name === 'crystal') gsap.to(this.gemGlow, { alpha: 0.5, duration: 1.8, repeat: -1, yoyo: true, ease: 'sine.inOut' });
+    else this.gemGlow.visible = false;
+  }
+
+  /** Screen position of the crystal, where the lightning starts. */
+  gemPoint() {
+    return this.toGlobal({ x: 0, y: GEM_Y });
+  }
+
+  /** Swap the vector art for the Blender renders. The numbers, ball and lighting stay live. */
+  useRenders(tex: WheelTextures) {
+    if (this.rendered) return;
+    this.rendered = true;
+    const place = (texture: WheelTextures['base'], m: { w: number; ax: number; ay: number; pxPerUnit: number }) => {
+      const s = new Sprite(texture);
+      s.anchor.set(m.ax, m.ay);
+      s.scale.set((m.w / texture.width) * (100 / m.pxPerUnit)); // either size variant lands at design scale
+      return s;
+    };
+    const base = place(tex.base, WHEEL_RENDER.base);
+    base.zIndex = -1;
+    this.addChild(base);
+    this.baseArt.visible = false;
+
+    this.rotor.addChildAt(place(tex.rotor, WHEEL_RENDER.rotor), 0);
+    this.rotorArt.visible = false;
+
+    this.turret.addChild(place(tex.turret, WHEEL_RENDER.turret));
+    this.turretArt.visible = false;
   }
 
   private buildBall() {
@@ -338,7 +404,8 @@ export class Wheel extends Container {
   private placeBall() {
     const x = Math.cos(this.ballAngle) * this.ballRadius;
     const y = Math.sin(this.ballAngle) * this.ballRadius;
-    this.ball.position.set(x, y * WHEEL_TILT - 3);
+    // the pockets sit a little lower than the track
+    this.ball.position.set(x, y * WHEEL_TILT + (this.ballRadius < 132 ? 2 : -3));
     this.ballShadow.position.set(x + 3, y + 5);
     // In front of the turret on the near half of the wheel, behind it on the far half.
     this.ball.zIndex = y > 0 ? 3 : 1;

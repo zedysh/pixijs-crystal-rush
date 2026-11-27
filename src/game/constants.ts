@@ -93,7 +93,7 @@ export const STRIKE_COUNT_TABLE: ReadonlyArray<[count: number, weight: number]> 
 export const TIMING = {
   betting: 12_000,
   closedPause: 700,
-  strikeLead: 500,
+  strikeLead: 950,
   strikeEach: 430,
   strikeTail: 700,
   spin: 5_600,

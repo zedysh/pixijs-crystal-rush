@@ -7,8 +7,30 @@
     <meta name="theme-color" content="#170E2B" />
     <title>Crystal Rush · auto roulette demo</title>
     <meta name="description" content="Crystal Rush: an auto-roulette multiplier game built with React, PixiJS v8, Spine and Redux Toolkit. Portfolio demo, no real-money play." />
+    <style>
+      html, body { margin: 0; height: 100%; background: #08040f; }
+      #splash {
+        position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+        background: radial-gradient(60% 55% at 50% 42%, #3a2670, #170e2b 55%, #08040f); transition: opacity 0.45s ease;
+      }
+      #splash.done { opacity: 0; pointer-events: none; }
+      .splash-gem {
+        width: 54px; height: 62px; background: linear-gradient(160deg, #e9fffc, #8af5e8 45%, #7a5cff);
+        clip-path: polygon(50% 0, 100% 28%, 100% 72%, 50% 100%, 0 72%, 0 28%); animation: splash-pulse 1.4s ease-in-out infinite;
+      }
+      .splash-bar { width: 140px; height: 3px; border-radius: 3px; background: rgba(237, 231, 255, 0.14); overflow: hidden; }
+      .splash-bar i { display: block; width: 40%; height: 100%; border-radius: 3px; background: #f2c879; animation: splash-run 1.1s ease-in-out infinite; }
+      @keyframes splash-pulse { 50% { transform: scale(1.08); filter: brightness(1.25); } }
+      @keyframes splash-run { from { transform: translateX(-110%); } to { transform: translateX(260%); } }
+      @media (prefers-reduced-motion: reduce) { .splash-gem, .splash-bar i { animation: none; } }
+    </style>
   </head>
   <body>
+    <!-- Painted by the HTML parser, before any script runs: the player sees the brand at once. -->
+    <div id="splash" role="status" aria-label="Loading Crystal Rush">
+      <span class="splash-gem"></span>
+      <span class="splash-bar"><i></i></span>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

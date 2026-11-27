@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { CHIP_VALUES } from './game/constants';
 import { controller } from './game/controller';
 import { GameScene } from './game/scene/GameScene';
 import { actions, selectGame, store, totalOf, type AppDispatch } from './game/store';
 import { sfx } from './game/audio';
-import { BetControls, ChipRack, History, Notice, Plate, ResultTile, StatusPill, TopBar } from './ui/components';
+import { BetControls, ChipRack, History, InfoDialog, LuckyNumbers, Notice, Plate, ResultTile, StatusPill, TopBar } from './ui/components';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -14,7 +14,13 @@ export default function App() {
 
   useEffect(() => {
     if (!host.current) return;
-    const scene = new GameScene(host.current, { onSpotTap: (key) => controller.placeChip(key) });
+    const scene = new GameScene(host.current, {
+      onSpotTap: (key) => controller.placeChip(key),
+      onSlowDevice: () => {
+        store.dispatch(actions.setQuality('low'));
+        store.dispatch(actions.notify('Switched to Lite graphics for a smoother game'));
+      },
+    });
     let cancelled = false;
     scene.init(store.getState().game.quality).then(() => {
       if (cancelled) return;
@@ -23,6 +29,10 @@ export default function App() {
       }
       controller.attach(scene);
       controller.start();
+      // the HTML splash in index.html has done its job
+      const splash = document.getElementById('splash');
+      splash?.classList.add('done');
+      setTimeout(() => splash?.remove(), 500);
     });
     const unlock = () => sfx.unlock();
     window.addEventListener('pointerdown', unlock);
@@ -49,6 +59,7 @@ export default function App() {
   }, []);
 
   const dismiss = useCallback(() => dispatch(actions.dismissNotice()), [dispatch]);
+  const [info, setInfo] = useState(false);
   const total = totalOf(g.bets);
   const betting = g.phase === 'betting';
   // During betting the server has not taken the stake yet; show what is left to bet with.
@@ -66,6 +77,7 @@ export default function App() {
         quality={g.quality}
         onToggleSound={() => { sfx.unlock(); dispatch(actions.toggleSound()); }}
         onToggleQuality={() => dispatch(actions.setQuality(g.quality === 'high' ? 'low' : 'high'))}
+        onInfo={() => { sfx.unlock(); sfx.play('ui'); setInfo(true); }}
       />
       <div className="status-wrap">
         <StatusPill
@@ -80,6 +92,7 @@ export default function App() {
         />
       </div>
       <ResultTile entry={g.history[0]} />
+      <LuckyNumbers strikes={g.strikes.slice(0, g.revealed)} result={g.phase === 'result' || g.phase === 'payout' ? g.result : null} />
       <History entries={g.history} />
       <footer className="bottombar">
         <Plate label="Balance" value={shownBalance} className="plate-balance" />
@@ -96,6 +109,7 @@ export default function App() {
         />
       </footer>
       <Notice text={g.notice} onDismiss={dismiss} />
+      <InfoDialog open={info} onClose={() => setInfo(false)} />
       <p className="disclaimer">Portfolio demo. Credits only, no real-money play.</p>
     </div>
   );

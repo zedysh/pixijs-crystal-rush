@@ -1,8 +1,9 @@
 // The Pixi side of the game: owns the Application, every layer, layout and the presentation
 // sequences the controller calls (strikes, spin, result, payout).
-import { Application, Assets, Container, FillGradient, Graphics, Sprite, type Renderer } from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
-import { GlowFilter } from 'pixi-filters/glow';
+// Only the Pixi features this game uses are registered (see skipExtensionImports below).
+import 'pixi.js/events';
+import 'pixi.js/filters';
+import { Application, Container, FillGradient, Graphics, Sprite, type Filter, type Renderer } from 'pixi.js';
 import gsap from 'gsap';
 import { type BetKey, type Bets, PALETTE, THEME, TIMING } from '../constants';
 import type { Strike } from '../protocol';
@@ -13,13 +14,19 @@ import { Table } from './Table';
 import { Wheel } from './Wheel';
 import { BANNER_H, BANNER_W, WinBanner, type Tier } from './WinBanner';
 import { FONT_DISPLAY, FONT_UI, type GameTextures, createTextures, installBitmapFont } from './textures';
+import { loadWheelTextures } from './wheelAssets';
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export interface SceneCallbacks {
   onSpotTap: (key: BetKey, global: { x: number; y: number }) => void;
+  /** The frame rate stayed low, so the scene asks to drop to Lite. */
+  onSlowDevice?: () => void;
 }
+
+const idle = (fn: () => void) =>
+  'requestIdleCallback' in window ? window.requestIdleCallback(fn, { timeout: 2500 }) : setTimeout(fn, 300);
 
 export class GameScene {
   readonly app = new Application();
@@ -41,7 +48,8 @@ export class GameScene {
   private bets: Bets = {};
   private strikes: Strike[] = [];
   private quality: 'high' | 'low' = 'high';
-  private plateGlow: GlowFilter | null = null;
+  private plateGlow: Filter | null = null;
+  private glowRequested = false;
   private wheelFocused = false;
   fps = 60;
 
@@ -56,11 +64,13 @@ export class GameScene {
   private async doInit() {
     await this.app.init({
       resizeTo: this.host,
-      antialias: true,
+      antialias: this.quality === 'high', // MSAA is the first thing a weak GPU can do without
       autoDensity: true,
       resolution: this.resolutionFor(this.quality),
-      backgroundAlpha: 0,
+      background: THEME.room[2], // an opaque canvas composites faster than a transparent one
       preference: 'webgl',
+      powerPreference: 'high-performance',
+      skipExtensionImports: true, // no accessibility or DOM layers: the chrome is real DOM
     });
     if (this.destroyed) return;
     this.host.appendChild(this.app.canvas);
@@ -71,22 +81,11 @@ export class GameScene {
     // Fonts come in through CSS (@fontsource); wait for them before any Text is rasterised.
     await Promise.all([
       document.fonts.load(`700 32px "${FONT_DISPLAY}"`),
-      document.fonts.load(`600 32px "${FONT_DISPLAY}"`),
       document.fonts.load(`800 32px "${FONT_DISPLAY}"`),
       document.fonts.load(`700 32px "${FONT_UI}"`),
     ]).catch(() => undefined);
     installBitmapFont();
     this.textures = createTextures(this.app.renderer as Renderer);
-
-    let coin: Spine | null = null;
-    try {
-      Assets.add({ alias: 'coinSkeleton', src: `${import.meta.env.BASE_URL}spine/coin-pro.skel` });
-      Assets.add({ alias: 'coinAtlas', src: `${import.meta.env.BASE_URL}spine/coin.atlas` });
-      await Assets.load(['coinSkeleton', 'coinAtlas']);
-      coin = Spine.from({ skeleton: 'coinSkeleton', atlas: 'coinAtlas', scale: 1 });
-    } catch (err) {
-      console.warn('Spine coin not loaded, continuing without it', err);
-    }
 
     this.wheel = new Wheel();
     this.wheel.onBounce = () => sfx.play('land');
@@ -94,7 +93,7 @@ export class GameScene {
     this.table.onSpotTap = (key, g) => this.cb.onSpotTap(key, g);
     this.plates = this.table.plateLayer;
     this.particles = new Particles(this.textures.particles, this.app.screen.width, this.app.screen.height);
-    this.banner = new WinBanner(coin);
+    this.banner = new WinBanner();
 
     this.wheelHolder.addChild(this.wheel);
     this.world.addChild(this.wheelHolder, this.table);
@@ -111,15 +110,45 @@ export class GameScene {
     this.app.renderer.on('resize', () => this.relayout());
     this.relayout();
 
-    let fpsAcc = 0, fpsFrames = 0;
+    let fpsAcc = 0, fpsFrames = 0, slowSamples = 0, samples = 0;
+    const auto = !new URLSearchParams(location.search).has('noauto');
     this.app.ticker.add((t) => {
-      const dt = t.deltaMS / 1000;
+      const dt = Math.min(t.deltaMS / 1000, 0.1);
       this.wheel.update();
       this.particles.update(dt);
       fpsAcc += t.elapsedMS; fpsFrames++;
-      if (fpsAcc > 500) { this.fps = Math.round((fpsFrames * 1000) / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+      if (fpsAcc > 500) {
+        this.fps = Math.round((fpsFrames * 1000) / fpsAcc);
+        fpsAcc = 0; fpsFrames = 0;
+        // Quality governor: three seconds under 42 fps (after warm-up) switches to Lite, once.
+        if (auto && this.quality === 'high' && ++samples > 6) {
+          slowSamples = this.fps < 42 ? slowSamples + 1 : 0;
+          if (slowSamples >= 6) { slowSamples = 0; this.cb.onSlowDevice?.(); }
+        }
+      }
     });
     document.addEventListener('visibilitychange', this.onVisibility);
+    this.loadExtras();
+  }
+
+  /**
+   * Everything the first round does not need arrives after the first frame: the rendered wheel
+   * (the vector one is already on screen), the Spine runtime with its coin, and the sounds.
+   */
+  private loadExtras() {
+    if (THEME.name === 'crystal') {
+      const dpr = this.resolutionFor(this.quality);
+      loadWheelTextures(dpr * this.layout.wheel.r <= 270)
+        .then((tex) => { if (!this.destroyed) this.wheel.useRenders(tex); })
+        .catch((err) => console.warn('Wheel renders not loaded, keeping the vector wheel', err));
+    }
+    idle(() => {
+      sfx.preload();
+      import('./spineCoin')
+        .then((m) => m.loadCoin(this.app.renderer as Renderer))
+        .then((coin) => { if (!this.destroyed) this.banner.setCoin(coin); })
+        .catch((err) => console.warn('Spine coin not loaded, continuing without it', err));
+    });
   }
 
   private onVisibility = () => {
@@ -141,9 +170,16 @@ export class GameScene {
     }
     if (!this.plates) return;
     if (q === 'high') {
-      this.plateGlow ??= new GlowFilter({ distance: 14, outerStrength: 2.2, innerStrength: 0, color: PALETTE.shard, quality: 0.2 });
-      this.plates.filters = [this.plateGlow];
       this.particles.budget = 420;
+      if (this.plateGlow) this.plates.filters = [this.plateGlow];
+      else if (!this.glowRequested) {
+        // the glow shader is HD-only, so Lite devices never download it
+        this.glowRequested = true;
+        import('pixi-filters/glow').then(({ GlowFilter }) => {
+          this.plateGlow = new GlowFilter({ distance: 14, outerStrength: 2.2, innerStrength: 0, color: PALETTE.shard, quality: 0.2 });
+          if (this.quality === 'high' && !this.destroyed) this.plates.filters = [this.plateGlow];
+        }).catch(() => { this.glowRequested = false; });
+      }
     } else {
       this.plates.filters = null;
       this.particles.budget = 90;
@@ -160,6 +196,7 @@ export class GameScene {
     this.room.cacheAsTexture({ resolution: 1, antialias: true });
     this.room.updateCacheTexture();
 
+    this.table.cacheResolution = this.app.renderer.resolution;
     this.table.build(L, this.bets, this.strikes);
     this.applyQuality(this.quality);
     this.placeWheel(this.wheelFocused && L.orientation === 'portrait', false);
@@ -250,10 +287,16 @@ export class GameScene {
     }
   }
 
-  async playStrikes(strikes: Strike[]) {
+  async playStrikes(strikes: Strike[], onReveal?: (shown: number) => void) {
     this.strikes = strikes;
     this.wheel.setStrikes(strikes);
     this.lightning.dim(true);
+    // The crystal on the wheel gathers light, then throws it at the numbers.
+    const lead = TIMING.strikeLead / 1000;
+    const crystal = THEME.name === 'crystal' && !this.wheelFocused;
+    if (crystal) this.lightning.charge(this.wheel.gemPoint(), lead, this.wheelHolder.scale.x);
+    sfx.play('charge', lead);
+    sfx.tension(1, lead);
     await wait(TIMING.strikeLead);
     for (let i = 0; i < strikes.length; i++) {
       const s = strikes[i];
@@ -261,19 +304,22 @@ export class GameScene {
       const at = this.table.chipAnchor(`n:${s.number}`);
       if (!at) continue;
       const cx = at.x, cy = at.y;
-      this.lightning.strike(cx, cy, intensity);
+      this.lightning.strike(cx, cy, intensity, crystal ? this.wheel.gemPoint() : undefined);
       sfx.play('strike', intensity);
       this.shake(4 + intensity * 4);
       gsap.delayedCall(0.06, () => {
         this.table.addPlate(s);
         this.wheel.revealMarker(i);
-        sfx.play('shatter');
+        onReveal?.(i + 1);
+        sfx.play('shatter', intensity);
         this.particles.burst(cx, cy, { kind: 'shard', count: 14, speed: 420, tint: PALETTE.shard, gravity: 300, scale: 0.6 });
         this.particles.burst(cx, cy, { kind: 'spark', count: 10, speed: 260, tint: 0xffffff, scale: 0.5 });
       });
       await wait(TIMING.strikeEach);
     }
     await wait(TIMING.strikeTail * 0.5);
+    this.lightning.release();
+    sfx.tension(0, 1.2);
     this.lightning.dim(false);
   }
 
@@ -297,6 +343,7 @@ export class GameScene {
 
   async payout(amount: number, stake: number, winningKeys: Set<string>, result: number): Promise<Tier | null> {
     this.table.resolveChips(winningKeys);
+    if (stake > 0) gsap.delayedCall(0.25, () => sfx.play(winningKeys.size ? 'collect' : 'sweep'));
     if (this.wheelFocused) {
       this.wheelFocused = false;
       this.placeWheel(false, true);

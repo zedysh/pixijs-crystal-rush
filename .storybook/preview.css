@@ -2,4 +2,6 @@
 body { overflow: auto; user-select: auto; }
 .sb-frame { position: relative; width: 760px; height: 120px; }
 .sb-frame .topbar, .sb-frame .bottombar, .sb-frame .history, .sb-frame .status-wrap { position: absolute; }
+.lucky, .result-tile { top: 8px !important; left: 8px !important; }
+.sb-frame-tall .history { top: 8px; right: 8px; }
 .sb-frame-tall { position: relative; width: 120px; height: 460px; }

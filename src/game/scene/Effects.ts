@@ -1,6 +1,6 @@
 // Screen-space juice: lightning bolts, flash, dimmer and a pooled particle system for
 // shards, sparks and coins. Everything is pooled or short-lived; nothing allocates per frame.
-import { Container, Graphics, Particle, ParticleContainer, Rectangle, type Texture } from 'pixi.js';
+import { Container, FillGradient, Graphics, Particle, ParticleContainer, Rectangle, type Texture } from 'pixi.js';
 import gsap from 'gsap';
 import { PALETTE } from '../constants';
 import type { GameTextures } from './textures';
@@ -96,8 +96,10 @@ export class Particles extends Container {
 
 export class Lightning extends Container {
   private flash = new Graphics();
+  private flare = new Graphics();
   readonly dimmer = new Graphics();
   private w = 0;
+  private flareScale = 1;
 
   constructor() {
     super();
@@ -114,14 +116,44 @@ export class Lightning extends Container {
     if (!this.flash.parent) this.addChild(this.flash);
   }
 
+  /** Light gathers at `at` over `seconds`: the tell that strikes are coming. */
+  charge(at: { x: number; y: number }, seconds: number, scale = 1) {
+    if (!this.flare.parent) {
+      const glow = new FillGradient({
+        type: 'radial',
+        center: { x: 0.5, y: 0.5 }, innerRadius: 0,
+        outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
+        colorStops: [
+          { offset: 0, color: 'rgba(255,255,255,1)' }, { offset: 0.18, color: 'rgba(170,250,240,0.75)' },
+          { offset: 0.5, color: 'rgba(138,245,232,0.2)' }, { offset: 1, color: 'rgba(138,245,232,0)' },
+        ],
+      });
+      this.flare.circle(0, 0, 120).fill(glow);
+      this.flare.blendMode = 'add';
+      this.addChild(this.flare);
+    }
+    this.flareScale = scale;
+    this.flare.position.set(at.x, at.y);
+    gsap.killTweensOf([this.flare, this.flare.scale]);
+    this.flare.alpha = 0;
+    this.flare.scale.set(0.2 * scale);
+    gsap.to(this.flare, { alpha: 1, duration: seconds, ease: 'power2.in' });
+    gsap.to(this.flare.scale, { x: 0.9 * scale, y: 0.9 * scale, duration: seconds, ease: 'power3.in' });
+  }
+
+  release() {
+    gsap.killTweensOf([this.flare, this.flare.scale]);
+    gsap.to(this.flare, { alpha: 0, duration: 0.6, ease: 'power2.out' });
+  }
+
   dim(on: boolean) {
     gsap.to(this.dimmer, { alpha: on ? 0.55 : 0, duration: on ? 0.3 : 0.5, ease: 'power2.out' });
   }
 
-  /** A jagged bolt from above the screen to (x, y), drawn once and faded out. */
-  strike(x: number, y: number, intensity = 1) {
-    const sx = x + (Math.random() - 0.5) * this.w * 0.35;
-    const sy = -10;
+  /** A jagged bolt to (x, y), drawn once and faded out. It leaves from `from`, else from above. */
+  strike(x: number, y: number, intensity = 1, from?: { x: number; y: number }) {
+    const sx = from ? from.x : x + (Math.random() - 0.5) * this.w * 0.35;
+    const sy = from ? from.y : -10;
     const pts = bolt(sx, sy, x, y, 7);
     const glow = new Graphics();
     const core = new Graphics();
@@ -139,6 +171,11 @@ export class Lightning extends Container {
     tl.fromTo([glow, core], { alpha: 1 }, { alpha: 0.2, duration: 0.05, repeat: 1, yoyo: true })
       .to([glow, core], { alpha: 0, duration: 0.28, ease: 'power2.in' });
     gsap.fromTo(this.flash, { alpha: 0.22 * intensity }, { alpha: 0, duration: 0.3, ease: 'power2.out', overwrite: true });
+    if (from && this.flare.parent) {
+      // the source kicks with every discharge
+      const s = this.flareScale;
+      gsap.fromTo(this.flare.scale, { x: 1.5 * s * intensity, y: 1.5 * s * intensity }, { x: 0.8 * s, y: 0.8 * s, duration: 0.3, ease: 'power3.out', overwrite: true });
+    }
   }
 }
 

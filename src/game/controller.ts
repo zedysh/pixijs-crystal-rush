@@ -71,9 +71,9 @@ export class GameController {
   }
 
   undo() { store.dispatch(actions.undo()); sfx.play('undo'); }
-  clear() { store.dispatch(actions.clear()); sfx.play('undo'); }
-  repeat() { store.dispatch(actions.repeat()); sfx.play('chip'); }
-  double() { store.dispatch(actions.double()); sfx.play('chip'); }
+  clear() { store.dispatch(actions.clear()); sfx.play('sweep'); }
+  repeat() { store.dispatch(actions.repeat()); sfx.play('stack'); }
+  double() { store.dispatch(actions.double()); sfx.play('stack'); }
   selectChip(v: ChipValue) { if (CHIP_VALUES.includes(v)) store.dispatch(actions.selectChip(v)); }
 
   // ---------- server ----------
@@ -144,7 +144,7 @@ export class GameController {
       case 'STRIKES':
         this.enqueue(async () => {
           store.dispatch(actions.strikesShown(m.strikes));
-          await this.scene?.playStrikes(m.strikes);
+          await this.scene?.playStrikes(m.strikes, (shown) => store.dispatch(actions.strikeRevealed(shown)));
         });
         return;
       case 'SPIN':

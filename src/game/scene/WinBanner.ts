@@ -1,7 +1,7 @@
 // Win presentation: Spine coin, tier title, an accelerating BitmapText count-up and the winning
 // number with its colour and parity. Tiers escalate by stake multiple; a tap skips the count-up.
 import { BitmapText, Container, FillGradient, Graphics, Text } from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import type { Spine } from '@esotericsoftware/spine-pixi-v8';
 import gsap from 'gsap';
 import { PALETTE, THEME, WIN_TIERS, colorOf } from '../constants';
 import { BITMAP_FONT, FONT_DISPLAY, FONT_UI } from './textures';
@@ -32,7 +32,7 @@ export class WinBanner extends Container {
   private tween: gsap.core.Tween | null = null;
   private counter = { v: 0 };
 
-  constructor(coin: Spine | null) {
+  constructor() {
     super();
     this.title = new Text({
       text: '',
@@ -66,12 +66,6 @@ export class WinBanner extends Container {
     this.backdrop.alpha = 0.95;
 
     this.addChild(this.backdrop);
-    if (coin) {
-      this.coin = coin;
-      coin.position.set(0, -BANNER_H / 2 - 6);
-      coin.scale.set(0.3);
-      this.addChild(coin);
-    }
     this.title.position.set(0, -52);
     this.amount.position.set(0, 6);
     this.resultRow.position.set(0, 76);
@@ -80,6 +74,15 @@ export class WinBanner extends Container {
     this.eventMode = 'static';
     this.cursor = 'pointer';
     this.on('pointertap', () => this.skip());
+  }
+
+  /** The Spine coin arrives after the first frame; the banner works without it until then. */
+  setCoin(coin: Spine) {
+    this.coin = coin;
+    coin.position.set(0, -BANNER_H / 2 - 6);
+    coin.scale.set(0.3);
+    this.addChildAt(coin, 1);
+    if (this.visible) coin.state.setAnimation(0, 'animation', true);
   }
 
   private setResult(n: number) {

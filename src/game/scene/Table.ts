@@ -16,9 +16,14 @@ interface Stack { root: Container; body: Container; badge: Container; label: Bit
 const MAX_LAYERS = 5;
 
 export class Table extends Container {
+  // Rail, felt, printed layout and labels never change between resizes, so they are flattened
+  // into one texture: one quad per frame instead of hundreds of shapes and a dozen texts.
+  private still = new Container();
   private surface = new Graphics();
   private print = new Graphics();
   private labels = new Container();
+  /** Set by the scene to the renderer resolution so the cached layout stays sharp. */
+  cacheResolution = 1;
   private hitLayer = new Container();
   private coverLayer = new Container();
   readonly chipLayer = new Container();
@@ -34,9 +39,11 @@ export class Table extends Container {
   constructor(private textures: GameTextures) {
     super();
     this.chipLayer.sortableChildren = true;
-    this.addChild(this.surface, this.print, this.labels, this.hitLayer, this.coverLayer, this.resultLayer, this.chipLayer, this.plateLayer);
-    for (const layer of [this.surface, this.print, this.labels, this.coverLayer, this.chipLayer, this.plateLayer, this.resultLayer]) {
+    this.still.addChild(this.surface, this.print, this.labels);
+    this.addChild(this.still, this.hitLayer, this.coverLayer, this.resultLayer, this.chipLayer, this.plateLayer);
+    for (const layer of [this.still, this.coverLayer, this.chipLayer, this.plateLayer, this.resultLayer]) {
       layer.eventMode = 'none';
+      layer.interactiveChildren = false;
     }
   }
 
@@ -53,6 +60,8 @@ export class Table extends Container {
     this.drawSurface(layout);
     this.print.clear();
     for (const [key, spot] of layout.spots) this.addSpot(key, spot);
+    this.still.cacheAsTexture({ resolution: this.cacheResolution, antialias: true });
+    this.still.updateCacheTexture();
     this.setBets(bets, false);
     strikes.forEach((s) => this.addPlate(s, false));
   }

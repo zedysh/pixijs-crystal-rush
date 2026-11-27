@@ -1,8 +1,8 @@
 // Presentational UI: no store access here, so every piece renders in Storybook from props alone.
-import { useEffect, useReducer } from 'react';
-import { CHIP_COLORS, CHIP_VALUES, type ChipValue, colorOf } from '../game/constants';
+import { useEffect, useReducer, useRef } from 'react';
+import { CHIP_COLORS, CHIP_VALUES, LIMITS, type ChipValue, colorOf } from '../game/constants';
 import type { Phase } from '../game/store';
-import type { HistoryEntry } from '../game/protocol';
+import type { HistoryEntry, Strike } from '../game/protocol';
 
 const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const formatMoney = (v: number) => money.format(v);
@@ -19,6 +19,7 @@ export interface TopBarProps {
   quality: 'high' | 'low';
   onToggleSound: () => void;
   onToggleQuality: () => void;
+  onInfo?: () => void;
 }
 
 export function TopBar(p: TopBarProps) {
@@ -47,6 +48,11 @@ export function TopBar(p: TopBarProps) {
         <button className="icon-btn text" onClick={p.onToggleQuality} aria-label={`Graphics quality: ${p.quality}. Switch`}>
           {p.quality === 'high' ? 'HD' : 'Lite'}
         </button>
+        {p.onInfo && (
+          <button className="icon-btn" onClick={p.onInfo} aria-label="Rules and payouts">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 11v6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><circle cx="12" cy="7.6" r="1.3" fill="currentColor" /></svg>
+          </button>
+        )}
       </div>
     </header>
   );
@@ -128,6 +134,63 @@ export function ResultTile({ entry }: { entry: HistoryEntry | undefined }) {
       <span className="result-n">{entry.number}</span>
       <span className="result-c">{entry.number === 0 ? 'Zero' : c === 'red' ? 'Red' : 'Black'}{entry.mult ? ` ${entry.mult}×` : ''}</span>
     </div>
+  );
+}
+
+/** This round's struck numbers, highest multiplier first, with the winner picked out. */
+export function LuckyNumbers({ strikes, result }: { strikes: Strike[]; result: number | null }) {
+  if (strikes.length === 0) return null;
+  // The server sends strikes lowest first, so the list builds toward the biggest multiplier.
+  const sorted = [...strikes].reverse();
+  return (
+    <aside className="lucky" aria-label="Struck numbers this round">
+      <h2>Struck this round</h2>
+      <ul>
+        {sorted.map((s) => (
+          <li key={s.number} className={result === s.number ? 'hit' : ''}>
+            <span className={`lucky-n hist-${colorOf(s.number)}`}>{s.number}</span>
+            <span className="lucky-x">{s.mult}×</span>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+/** Rules and payouts in a native dialog: focus trap, Escape and backdrop come for free. */
+export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) d.showModal();
+    if (!open && d.open) d.close();
+  }, [open]);
+  return (
+    <dialog ref={ref} className="info" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+      <div className="info-body">
+        <h2>How Crystal Rush pays</h2>
+        <p>
+          Before each spin the crystal strikes between 1 and 10 numbers and charges each with a multiplier from 50× to 500×.
+          A straight-up bet on a struck number that wins pays that multiplier.
+        </p>
+        <table>
+          <thead><tr><th scope="col">Bet</th><th scope="col">Covers</th><th scope="col">Pays</th></tr></thead>
+          <tbody>
+            <tr><td>Straight up, struck</td><td>1 number</td><td>50–500 to 1</td></tr>
+            <tr><td>Straight up</td><td>1 number</td><td>29 to 1</td></tr>
+            <tr><td>Dozen or column</td><td>12 numbers</td><td>2 to 1</td></tr>
+            <tr><td>Red, black, odd, even, 1–18, 19–36</td><td>18 numbers</td><td>1 to 1</td></tr>
+          </tbody>
+        </table>
+        <p className="info-small">
+          Limits: {LIMITS.minBet} minimum, {LIMITS.maxStraight} on a number, {LIMITS.maxOutside} on an outside bet, {LIMITS.maxTotal} a round.
+          Keys 1–5 pick a chip, Z undoes. Tap the win panel to skip the count.
+        </p>
+        <p className="info-small">This is a portfolio demo that plays with credits. The multiplier odds are illustrative and not certified.</p>
+        <button className="key info-close" onClick={onClose}><span>Close</span></button>
+      </div>
+    </dialog>
   );
 }
 

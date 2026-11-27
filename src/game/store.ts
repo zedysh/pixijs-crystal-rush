@@ -19,6 +19,7 @@ export interface GameState {
   lastRoundBets: Bets;
   selectedChip: ChipValue;
   strikes: Strike[];
+  revealed: number; // how many strikes the scene has shown so far
   result: number | null;
   lastWin: { amount: number; stake: number; wins: SettledBet[] } | null;
   history: HistoryEntry[];
@@ -55,6 +56,7 @@ const initialState: GameState = {
   lastRoundBets: {},
   selectedChip: 5,
   strikes: [],
+  revealed: 0,
   result: null,
   lastWin: null,
   history: [],
@@ -88,6 +90,7 @@ const game = createSlice({
       s.bets = {};
       s.betStack = [];
       s.strikes = [];
+      s.revealed = 0;
       s.result = null;
       s.lastWin = null;
     },
@@ -150,8 +153,10 @@ const game = createSlice({
     strikesShown(s, a: PayloadAction<Strike[]>) {
       s.phase = 'striking';
       s.strikes = a.payload;
+      s.revealed = 0;
     },
-    spinning(s) { s.phase = 'spinning'; },
+    strikeRevealed(s, a: PayloadAction<number>) { s.revealed = Math.max(s.revealed, a.payload); },
+    spinning(s) { s.phase = 'spinning'; s.revealed = s.strikes.length; },
     resultShown(s, a: PayloadAction<number>) {
       s.phase = 'result';
       s.result = a.payload;
@@ -164,6 +169,7 @@ const game = createSlice({
       s.history = s.history.slice(0, 14);
     },
     dismissNotice(s) { s.notice = null; },
+    notify(s, a: PayloadAction<string>) { s.notice = a.payload; },
     toggleSound(s) { s.sound = !s.sound; writePref('sound', s.sound); },
     setQuality(s, a: PayloadAction<'high' | 'low'>) { s.quality = a.payload; writePref('quality', s.quality); },
   },

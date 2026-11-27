@@ -1,9 +1,8 @@
 import type { Preview } from '@storybook/react-vite';
-import '@fontsource/unbounded/600.css';
-import '@fontsource/unbounded/700.css';
-import '@fontsource/unbounded/800.css';
-import '@fontsource/hanken-grotesk/500.css';
-import '@fontsource/hanken-grotesk/700.css';
+import '@fontsource/unbounded/latin-700.css';
+import '@fontsource/unbounded/latin-800.css';
+import '@fontsource/hanken-grotesk/latin-500.css';
+import '@fontsource/hanken-grotesk/latin-700.css';
 import '../src/styles.css';
 import './preview.css';
 
