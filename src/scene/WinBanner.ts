@@ -3,14 +3,12 @@
 import { BitmapText, Container, FillGradient, Graphics, Text } from 'pixi.js';
 import type { Spine } from '@esotericsoftware/spine-pixi-v8';
 import gsap from 'gsap';
-import { PALETTE, THEME, WIN_TIERS, colorOf } from '../constants';
+import { PALETTE, THEME } from './theme';
+import { formatCents } from '../engine/money';
+import { type Tier, tierFor } from '../game/winTier';
+import { colorOf } from '../engine/rules';
 import { BITMAP_FONT, FONT_DISPLAY, FONT_UI } from './textures';
 
-export type Tier = 'win' | 'big' | 'mega' | 'epic';
-export const tierFor = (amount: number, stake: number): Tier => {
-  const x = stake > 0 ? amount / stake : 0;
-  return x >= WIN_TIERS.epic ? 'epic' : x >= WIN_TIERS.mega ? 'mega' : x >= WIN_TIERS.big ? 'big' : 'win';
-};
 const TITLES: Record<Tier, string> = { win: 'You win', big: 'Big win', mega: 'Mega win', epic: 'Epic win' };
 const COUNT_MS: Record<Tier, number> = { win: 1100, big: 2600, mega: 4200, epic: 5800 };
 const RANK: Record<Tier, number> = { win: 0, big: 1, mega: 2, epic: 3 };
@@ -22,8 +20,7 @@ export interface WinHooks {
   onTier?: (tier: Tier) => void;
 }
 
-export const describeNumber = (n: number) =>
-  n === 0 ? 'Zero' : `${colorOf(n) === 'red' ? 'Red' : 'Black'} ${n % 2 ? 'odd' : 'even'}`;
+export const describeNumber = (n: number) => (n === 0 ? 'Zero' : `${colorOf(n) === 'red' ? 'Red' : 'Black'} ${n % 2 ? 'odd' : 'even'}`);
 
 export const BANNER_W = 440;
 export const BANNER_H = 236;
@@ -64,13 +61,20 @@ export class WinBanner extends Container {
     // glossy dark panel
     const panel = new FillGradient({
       end: { x: 0, y: 1 },
-      colorStops: [{ offset: 0, color: 0x2a2140 }, { offset: 0.48, color: 0x0e0919 }, { offset: 1, color: 0x05030a }],
+      colorStops: [
+        { offset: 0, color: 0x2a2140 },
+        { offset: 0.48, color: 0x0e0919 },
+        { offset: 1, color: 0x05030a },
+      ],
     });
     this.backdrop
-      .roundRect(-BANNER_W / 2 + 4, -BANNER_H / 2 + 10, BANNER_W, BANNER_H, 22).fill({ color: 0x000000, alpha: 0.45 })
-      .roundRect(-BANNER_W / 2, -BANNER_H / 2, BANNER_W, BANNER_H, 22).fill(panel)
+      .roundRect(-BANNER_W / 2 + 4, -BANNER_H / 2 + 10, BANNER_W, BANNER_H, 22)
+      .fill({ color: 0x000000, alpha: 0.45 })
+      .roundRect(-BANNER_W / 2, -BANNER_H / 2, BANNER_W, BANNER_H, 22)
+      .fill(panel)
       .stroke({ width: 2, color: PALETTE.champagne, alpha: 0.85 })
-      .roundRect(-BANNER_W / 2 + 6, -BANNER_H / 2 + 6, BANNER_W - 12, BANNER_H * 0.42, 16).fill({ color: 0xffffff, alpha: 0.05 });
+      .roundRect(-BANNER_W / 2 + 6, -BANNER_H / 2 + 6, BANNER_W - 12, BANNER_H * 0.42, 16)
+      .fill({ color: 0xffffff, alpha: 0.05 });
     this.backdrop.alpha = 0.95;
 
     this.addChild(this.backdrop);
@@ -98,7 +102,8 @@ export class WinBanner extends Container {
     const color = c === 'red' ? THEME.red : c === 'green' ? THEME.green : THEME.black;
     this.tileNum.text = String(n);
     this.desc.text = describeNumber(n);
-    const tileW = 38, gap = 12;
+    const tileW = 38,
+      gap = 12;
     const total = tileW + gap + this.desc.width;
     const x0 = -total / 2;
     this.tile.clear().roundRect(x0, -19, tileW, 38, 7).fill(color).stroke({ width: 1.5, color: 0xffffff, alpha: 0.55 });
@@ -140,13 +145,16 @@ export class WinBanner extends Container {
         ease: final === 'win' ? 'power2.out' : 'power1.in',
         onUpdate: () => {
           const v = this.counter.v;
-          this.amount.text = v.toFixed(2);
+          this.amount.text = formatCents(Math.round(v));
           if (final !== 'win') enter(tierFor(v, stake));
           const step = Math.floor(v / Math.max(1, amount / 24));
-          if (step !== last) { last = step; hooks.onTick?.(); }
+          if (step !== last) {
+            last = step;
+            hooks.onTick?.();
+          }
         },
         onComplete: () => {
-          this.amount.text = amount.toFixed(2);
+          this.amount.text = formatCents(amount);
           gsap.fromTo(this.amount.scale, { x: 1.25, y: 1.25 }, { x: 1, y: 1, duration: 0.4, ease: 'back.out(3)' });
           resolve(final);
         },
@@ -161,6 +169,12 @@ export class WinBanner extends Container {
   hide() {
     this.tween?.kill();
     gsap.killTweensOf(this);
-    gsap.to(this, { alpha: 0, duration: 0.25, onComplete: () => { this.visible = false; } });
+    gsap.to(this, {
+      alpha: 0,
+      duration: 0.25,
+      onComplete: () => {
+        this.visible = false;
+      },
+    });
   }
 }

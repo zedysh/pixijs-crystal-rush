@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { CHIP_VALUES } from './game/constants';
+import { CHIP_VALUES } from './engine/rules';
 import { controller } from './game/controller';
-import { GameScene } from './game/scene/GameScene';
-import { actions, selectGame, store, totalOf, type AppDispatch } from './game/store';
+import { GameScene } from './scene/GameScene';
+import { actions, selectGame, store, totalOf, type AppDispatch } from './state/store';
 import { sfx } from './game/audio';
 import { BetControls, ChipRack, History, InfoDialog, LuckyNumbers, Notice, Plate, ResultTile, StatusPill, TopBar } from './ui/components';
 
@@ -22,7 +22,7 @@ export default function App() {
       },
     });
     let cancelled = false;
-    scene.init(store.getState().game.quality).then(() => {
+    void scene.init(store.getState().game.quality).then(() => {
       if (cancelled) return;
       if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
         (window as unknown as { __crystal: unknown }).__crystal = { scene, store };
@@ -75,9 +75,16 @@ export default function App() {
         transport={g.transport}
         sound={g.sound}
         quality={g.quality}
-        onToggleSound={() => { sfx.unlock(); dispatch(actions.toggleSound()); }}
+        onToggleSound={() => {
+          sfx.unlock();
+          dispatch(actions.toggleSound());
+        }}
         onToggleQuality={() => dispatch(actions.setQuality(g.quality === 'high' ? 'low' : 'high'))}
-        onInfo={() => { sfx.unlock(); sfx.play('ui'); setInfo(true); }}
+        onInfo={() => {
+          sfx.unlock();
+          sfx.play('ui');
+          setInfo(true);
+        }}
       />
       <div className="status-wrap">
         <StatusPill

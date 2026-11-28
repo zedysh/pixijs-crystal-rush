@@ -8,11 +8,25 @@
 import spriteUrl from '../assets/audio/sfx.mp3';
 import spriteMap from '../assets/audio/sfx.json';
 
-type Cue = 'chip' | 'stack' | 'undo' | 'sweep' | 'collect' | 'tick' | 'close' | 'charge' | 'strike' | 'shatter'
-  | 'land' | 'win' | 'bigwin' | 'lose' | 'ui';
+type Cue =
+  | 'chip'
+  | 'stack'
+  | 'undo'
+  | 'sweep'
+  | 'collect'
+  | 'tick'
+  | 'close'
+  | 'charge'
+  | 'strike'
+  | 'shatter'
+  | 'land'
+  | 'win'
+  | 'bigwin'
+  | 'lose'
+  | 'ui';
 type Sample = keyof typeof spriteMap;
 
-const pick = <T,>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)];
+const pick = <T>(items: readonly T[]): T => items[Math.floor(Math.random() * items.length)];
 
 class Sfx {
   private ctx: AudioContext | null = null;
@@ -26,7 +40,9 @@ class Sfx {
   private pad: { gain: GainNode; filter: BiquadFilterNode } | null = null;
   private on = true;
 
-  get enabled() { return this.on; }
+  get enabled() {
+    return this.on;
+  }
   set enabled(v: boolean) {
     this.on = v;
     if (this.ctx && this.master) this.master.gain.setTargetAtTime(v ? 0.6 : 0, this.ctx.currentTime, 0.05);
@@ -35,13 +51,20 @@ class Sfx {
   /** Start downloading the sprite without touching the audio hardware. */
   preload() {
     this.spriteData ??= fetch(spriteUrl).then((r) => r.arrayBuffer());
-    this.spriteData.catch(() => { this.spriteData = null; });
+    this.spriteData.catch(() => {
+      this.spriteData = null;
+    });
   }
 
   /** Browsers only start audio from a user gesture. */
   unlock() {
-    if (this.ctx) { void this.ctx.resume(); return; }
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (this.ctx) {
+      void this.ctx.resume();
+      return;
+    }
+    // Older Safari only has the prefixed constructor.
+    const globals = window as unknown as { AudioContext?: typeof AudioContext; webkitAudioContext?: typeof AudioContext };
+    const Ctx = globals.AudioContext ?? globals.webkitAudioContext;
     if (!Ctx) return;
     const ctx = (this.ctx = new Ctx());
     this.master = ctx.createGain();
@@ -73,7 +96,12 @@ class Sfx {
     this.wet.connect(verb).connect(this.master);
 
     this.preload();
-    this.spriteData?.then((buf) => ctx.decodeAudioData(buf.slice(0))).then((b) => { this.sprite = b; }).catch(() => undefined);
+    this.spriteData
+      ?.then((buf) => ctx.decodeAudioData(buf.slice(0)))
+      .then((b) => {
+        this.sprite = b;
+      })
+      .catch(() => undefined);
     this.startPad();
   }
 
@@ -83,7 +111,8 @@ class Sfx {
 
   /** Route a node to the dry bus and, optionally, some of it to the reverb. */
   private out(node: AudioNode, send = 0) {
-    node.connect(this.dry!);
+    if (!this.dry) return;
+    node.connect(this.dry);
     if (send > 0 && this.wet && this.ctx) {
       const g = this.ctx.createGain();
       g.gain.value = send;
@@ -229,7 +258,8 @@ class Sfx {
         this.hiss(0.9, 0.12, 'lowpass', 420, 0.05, 1, 0.5); // thunder tail
         break;
       case 'shatter':
-        for (let i = 0; i < 6; i++) this.tone(2400 + Math.random() * 3200, 0.14 + Math.random() * 0.2, 'sine', 0.06, 0.02 + i * 0.022, undefined, 0.6);
+        for (let i = 0; i < 6; i++)
+          this.tone(2400 + Math.random() * 3200, 0.14 + Math.random() * 0.2, 'sine', 0.06, 0.02 + i * 0.022, undefined, 0.6);
         this.bell(1568 * (0.9 + intensity * 0.12), 0.07, 0.03, 0.9);
         this.hiss(0.16, 0.2, 'highpass', 6500, 0.02, 1, 0.4);
         break;
@@ -289,7 +319,11 @@ class Sfx {
   }
 
   stopRoll() {
-    try { this.rollSrc?.stop(); } catch { /* already stopped */ }
+    try {
+      this.rollSrc?.stop();
+    } catch {
+      /* already stopped */
+    }
     this.rollSrc = null;
   }
 
@@ -304,7 +338,14 @@ class Sfx {
     const gain = ctx.createGain();
     gain.gain.value = 0.0001;
     gain.gain.exponentialRampToValueAtTime(0.05, ctx.currentTime + 4);
-    for (const [freq, detune] of [[110, -6], [110, 7], [164.81, -4], [220, 5], [261.63, -5], [329.63, 4]] as const) {
+    for (const [freq, detune] of [
+      [110, -6],
+      [110, 7],
+      [164.81, -4],
+      [220, 5],
+      [261.63, -5],
+      [329.63, 4],
+    ] as const) {
       const o = ctx.createOscillator();
       o.type = 'triangle';
       o.frequency.value = freq;

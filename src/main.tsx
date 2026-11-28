@@ -8,12 +8,15 @@ import '@fontsource/hanken-grotesk/latin-500.css';
 import '@fontsource/hanken-grotesk/latin-700.css';
 import './styles.css';
 import App from './App';
-import { store } from './game/store';
-import { THEME } from './game/constants';
+import { store } from './state/store';
+import { THEME } from './scene/theme';
 
 document.documentElement.dataset.theme = THEME.name;
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root');
+if (!root) throw new Error('index.html is missing the #root element');
+
+createRoot(root).render(
   <StrictMode>
     <Provider store={store}>
       <App />

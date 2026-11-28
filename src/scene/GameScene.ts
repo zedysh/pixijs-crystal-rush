@@ -3,16 +3,19 @@
 // Only the Pixi features this game uses are registered (see skipExtensionImports below).
 import 'pixi.js/events';
 import 'pixi.js/filters';
-import { Application, Container, FillGradient, Graphics, Rectangle, Sprite, type Filter, type Renderer, type Texture } from 'pixi.js';
+import { Application, Container, FillGradient, Graphics, Rectangle, Sprite, type Filter, type Texture } from 'pixi.js';
 import gsap from 'gsap';
-import { type BetKey, type Bets, PALETTE, THEME, TIMING } from '../constants';
-import type { Strike } from '../protocol';
-import { sfx } from '../audio';
+import { type BetKey, type Bets, type ChipValue, TIMING } from '../engine/rules';
+import { PALETTE, THEME } from './theme';
+import type { Strike } from '../engine/protocol';
+import { sfx } from '../game/audio';
 import { type Layout, computeLayout } from './layout';
 import { Dust, Lightning, Particles } from './Effects';
 import { Table } from './Table';
 import { Wheel } from './Wheel';
-import { BANNER_H, BANNER_W, WinBanner, type Tier } from './WinBanner';
+import { BANNER_H, BANNER_W, WinBanner } from './WinBanner';
+import type { Tier } from '../game/winTier';
+import type { Cents } from '../engine/money';
 import { FONT_DISPLAY, FONT_UI, type GameTextures, createTextures, installBitmapFont } from './textures';
 import { TABLE_ART, WHEEL_SMALL_UNTIL, loadChipTextures, loadFloorTexture, loadTableTexture, loadWheelTextures } from './art';
 
@@ -32,6 +35,8 @@ export class GameScene {
   readonly app = new Application();
   private initPromise: Promise<void> | null = null;
   private destroyed = false;
+  /** True once init() has built the scene; until then the presentation methods are no-ops. */
+  private ready = false;
   private textures!: GameTextures;
   private bg = new Graphics();
   private room = new Container(); // static backdrop, flattened to one texture
@@ -57,7 +62,15 @@ export class GameScene {
   private wheelFocused = false;
   fps = 60;
 
-  constructor(private host: HTMLElement, private cb: SceneCallbacks) {}
+  constructor(
+    private host: HTMLElement,
+    private cb: SceneCallbacks,
+  ) {}
+
+  /** Read through a method so the check is not narrowed away across an `await`: destroy() can run while init waits. */
+  private isDestroyed(): boolean {
+    return this.destroyed;
+  }
 
   init(quality: 'high' | 'low') {
     this.quality = quality;
@@ -89,7 +102,7 @@ export class GameScene {
       document.fonts.load(`700 32px "${FONT_UI}"`),
     ]).catch(() => undefined);
     installBitmapFont();
-    this.textures = createTextures(this.app.renderer as Renderer);
+    this.textures = createTextures(this.app.renderer);
 
     this.wheel = new Wheel();
     this.wheel.onBounce = () => sfx.play('land');
@@ -115,26 +128,35 @@ export class GameScene {
     // The classic look is made of renders: give them a moment to arrive so the first frame is the
     // finished scene. On a slow line the drawn table and wheel start the game and are swapped later.
     if (TABLE_ART) await Promise.race([this.loadClassicArt(), wait(3500)]);
-    if (this.destroyed) return;
+    if (this.isDestroyed()) return;
 
+    this.ready = true;
     this.app.renderer.on('resize', () => this.relayout());
     this.relayout();
 
-    let fpsAcc = 0, fpsFrames = 0, slowSamples = 0, samples = 0;
+    let fpsAcc = 0,
+      fpsFrames = 0,
+      slowSamples = 0,
+      samples = 0;
     const auto = !new URLSearchParams(location.search).has('noauto');
     this.app.ticker.add((t) => {
       const dt = Math.min(t.deltaMS / 1000, 0.1);
       this.wheel.update();
       this.particles.update(dt);
       if (this.dust.visible) this.dust.update(dt);
-      fpsAcc += t.elapsedMS; fpsFrames++;
+      fpsAcc += t.elapsedMS;
+      fpsFrames++;
       if (fpsAcc > 500) {
         this.fps = Math.round((fpsFrames * 1000) / fpsAcc);
-        fpsAcc = 0; fpsFrames = 0;
+        fpsAcc = 0;
+        fpsFrames = 0;
         // Quality governor: three seconds under 42 fps (after warm-up) switches to Lite, once.
         if (auto && this.quality === 'high' && ++samples > 6) {
           slowSamples = this.fps < 42 ? slowSamples + 1 : 0;
-          if (slowSamples >= 6) { slowSamples = 0; this.cb.onSlowDevice?.(); }
+          if (slowSamples >= 6) {
+            slowSamples = 0;
+            this.cb.onSlowDevice?.();
+          }
         }
       }
     });
@@ -150,15 +172,19 @@ export class GameScene {
     if (!TABLE_ART) {
       const dpr = this.resolutionFor(this.quality);
       loadWheelTextures(dpr * this.layout.wheel.r <= WHEEL_SMALL_UNTIL)
-        .then((tex) => { if (!this.destroyed) this.wheel.useRenders(tex); })
-        .catch((err) => console.warn('Wheel renders not loaded, keeping the vector wheel', err));
+        .then((tex) => {
+          if (!this.destroyed) this.wheel.useRenders(tex);
+        })
+        .catch((err: unknown) => console.warn('Wheel renders not loaded, keeping the vector wheel', err));
     }
     idle(() => {
       sfx.preload();
       import('./spineCoin')
-        .then((m) => m.loadCoin(this.app.renderer as Renderer))
-        .then((coin) => { if (!this.destroyed) this.banner.setCoin(coin); })
-        .catch((err) => console.warn('Spine coin not loaded, continuing without it', err));
+        .then((m) => m.loadCoin(this.app.renderer))
+        .then((coin) => {
+          if (!this.destroyed) this.banner.setCoin(coin);
+        })
+        .catch((err: unknown) => console.warn('Spine coin not loaded, continuing without it', err));
     });
   }
 
@@ -166,15 +192,27 @@ export class GameScene {
   private async loadClassicArt() {
     const L = computeLayout(this.app.screen.width, this.app.screen.height);
     const dpr = this.resolutionFor(this.quality);
-    const quiet = (job: Promise<unknown>) => job.catch((err) => console.warn('Render not loaded, drawing that part instead', err));
+    const quiet = (job: Promise<unknown>) => job.catch((err: unknown) => console.warn('Render not loaded, drawing that part instead', err));
     await Promise.all([
-      quiet(loadFloorTexture(L.orientation === 'portrait' || this.quality === 'low').then((t) => { this.floorTexture = t; })),
+      quiet(
+        loadFloorTexture(L.orientation === 'portrait' || this.quality === 'low').then((t) => {
+          this.floorTexture = t;
+        }),
+      ),
       quiet(this.loadTable(L)),
-      quiet(loadWheelTextures(dpr * L.wheel.r <= WHEEL_SMALL_UNTIL).then((tex) => { if (!this.destroyed) this.wheel.useRenders(tex); })),
+      quiet(
+        loadWheelTextures(dpr * L.wheel.r <= WHEEL_SMALL_UNTIL).then((tex) => {
+          if (!this.destroyed) this.wheel.useRenders(tex);
+        }),
+      ),
       // rendered chips replace the drawn ones; stacks pick them up on the next table build
-      quiet(loadChipTextures().then((chips) => { Object.assign(this.textures.chips, chips); })),
+      quiet(
+        loadChipTextures().then((chips) => {
+          Object.assign(this.textures.chips, chips);
+        }),
+      ),
     ]);
-    if (this.layout && !this.destroyed) this.relayout(); // arrived after the first frame
+    if (this.ready && !this.destroyed) this.relayout(); // arrived after the first frame
   }
 
   private async loadTable(L: Layout) {
@@ -198,12 +236,11 @@ export class GameScene {
 
   applyQuality(q: 'high' | 'low') {
     this.quality = q;
-    if (!this.app.renderer) return;
+    if (!this.ready) return;
     const res = this.resolutionFor(q);
     if (this.app.renderer.resolution !== res) {
       this.app.renderer.resize(this.app.screen.width, this.app.screen.height, res);
     }
-    if (!this.plates) return;
     this.dust.visible = q === 'high';
     if (q === 'high') {
       this.particles.budget = 420;
@@ -211,10 +248,14 @@ export class GameScene {
       else if (!this.glowRequested) {
         // the glow shader is HD-only, so Lite devices never download it
         this.glowRequested = true;
-        import('pixi-filters/glow').then(({ GlowFilter }) => {
-          this.plateGlow = new GlowFilter({ distance: 14, outerStrength: 2.2, innerStrength: 0, color: PALETTE.shard, quality: 0.2 });
-          if (this.quality === 'high' && !this.destroyed) this.plates.filters = [this.plateGlow];
-        }).catch(() => { this.glowRequested = false; });
+        import('pixi-filters/glow')
+          .then(({ GlowFilter }) => {
+            this.plateGlow = new GlowFilter({ distance: 14, outerStrength: 2.2, innerStrength: 0, color: PALETTE.shard, quality: 0.2 });
+            if (this.quality === 'high' && !this.destroyed) this.plates.filters = [this.plateGlow];
+          })
+          .catch(() => {
+            this.glowRequested = false;
+          });
       }
     } else {
       this.plates.filters = null;
@@ -229,7 +270,11 @@ export class GameScene {
     const L = this.layout;
     if (L.table.image && !this.tablesRequested.has(L.orientation)) {
       // the device was turned: fetch the other table, keep playing on the drawn one meanwhile
-      this.loadTable(L).then(() => { if (!this.destroyed) this.relayout(); }).catch(() => undefined);
+      this.loadTable(L)
+        .then(() => {
+          if (!this.destroyed) this.relayout();
+        })
+        .catch(() => undefined);
     }
 
     this.drawRoom(width, height, L);
@@ -258,18 +303,26 @@ export class GameScene {
     g.rect(0, 0, width, height).fill(T.room[2]);
     const spot = new FillGradient({
       type: 'radial',
-      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
-      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
-      colorStops: [{ offset: 0, color: T.room[0] }, { offset: 0.5, color: T.room[1] }, { offset: 1, color: T.room[2] }],
+      center: { x: 0.5, y: 0.5 },
+      innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 },
+      outerRadius: 0.5,
+      colorStops: [
+        { offset: 0, color: T.room[0] },
+        { offset: 0.5, color: T.room[1] },
+        { offset: 1, color: T.room[2] },
+      ],
     });
-    const rx = Math.max(width * 0.75, L.wheel.r * 3), ry = height * 0.85;
+    const rx = Math.max(width * 0.75, L.wheel.r * 3),
+      ry = height * 0.85;
     g.ellipse(L.wheel.cx, L.wheel.cy, rx, ry).fill(spot);
     // hexagonal lattice, brighter near the light
     const s = Math.max(26, Math.min(width, height) * 0.045);
     const w = Math.sqrt(3) * s;
     for (let row = -1; row * s * 1.5 < height + s; row++) {
       for (let col = -1; col * w < width + w; col++) {
-        const x = col * w + (row % 2 ? w / 2 : 0), y = row * s * 1.5;
+        const x = col * w + (row % 2 ? w / 2 : 0),
+          y = row * s * 1.5;
         const d = Math.hypot((x - L.wheel.cx) / width, (y - L.wheel.cy) / height);
         const alpha = Math.max(0, 0.085 - d * 0.11);
         if (alpha < 0.008) continue;
@@ -287,23 +340,44 @@ export class GameScene {
     }
     this.floor.scale.set(Math.max(width / texture.width, height / texture.height) * 1.04);
     this.floor.position.set(width / 2, height / 2);
-    const radial = (stops: [number, string][], outerRadius = 0.5) => new FillGradient({
-      type: 'radial',
-      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
-      outerCenter: { x: 0.5, y: 0.5 }, outerRadius,
-      colorStops: stops.map(([offset, color]) => ({ offset, color })),
-    });
+    const radial = (stops: [number, string][], outerRadius = 0.5) =>
+      new FillGradient({
+        type: 'radial',
+        center: { x: 0.5, y: 0.5 },
+        innerRadius: 0,
+        outerCenter: { x: 0.5, y: 0.5 },
+        outerRadius,
+        colorStops: stops.map(([offset, color]) => ({ offset, color })),
+      });
     const g = this.bg;
     const { wheel } = L;
-    g.ellipse(wheel.cx, wheel.cy + wheel.r * 0.4, Math.max(width * 0.5, wheel.r * 3), wheel.r * 2.4)
-      .fill(radial([[0, 'rgba(255,250,240,0.2)'], [0.5, 'rgba(255,250,240,0.07)'], [1, 'rgba(255,250,240,0)']]));
-    g.rect(0, 0, width, height)
-      .fill(radial([[0, 'rgba(0,0,0,0)'], [0.5, 'rgba(0,0,0,0.18)'], [1, 'rgba(0,0,0,0.78)']], 0.74));
+    g.ellipse(wheel.cx, wheel.cy + wheel.r * 0.4, Math.max(width * 0.5, wheel.r * 3), wheel.r * 2.4).fill(
+      radial([
+        [0, 'rgba(255,250,240,0.2)'],
+        [0.5, 'rgba(255,250,240,0.07)'],
+        [1, 'rgba(255,250,240,0)'],
+      ]),
+    );
+    g.rect(0, 0, width, height).fill(
+      radial(
+        [
+          [0, 'rgba(0,0,0,0)'],
+          [0.5, 'rgba(0,0,0,0.18)'],
+          [1, 'rgba(0,0,0,0.78)'],
+        ],
+        0.74,
+      ),
+    );
     const t = L.table.image;
     if (t) {
       // the table's shadow on the floor
-      g.ellipse(t.x + t.w / 2, t.y + t.h * 0.6, t.w * 0.54, t.h * 0.6)
-        .fill(radial([[0, 'rgba(0,0,0,0.8)'], [0.8, 'rgba(0,0,0,0.55)'], [1, 'rgba(0,0,0,0)']]));
+      g.ellipse(t.x + t.w / 2, t.y + t.h * 0.6, t.w * 0.54, t.h * 0.6).fill(
+        radial([
+          [0, 'rgba(0,0,0,0.8)'],
+          [0.8, 'rgba(0,0,0,0.55)'],
+          [1, 'rgba(0,0,0,0)'],
+        ]),
+      );
     }
   }
 
@@ -328,19 +402,18 @@ export class GameScene {
 
   setBets(bets: Bets) {
     this.bets = bets;
-    this.table?.setBets(bets);
+    if (this.ready) this.table.setBets(bets);
   }
 
   setBettingOpen(open: boolean) {
-    this.table?.setInteractive(open);
+    if (this.ready) this.table.setInteractive(open);
   }
 
   /** A chip flies from the rack to the spot it was dropped on. */
-  flyChip(key: BetKey, value: number) {
+  flyChip(key: BetKey, value: ChipValue) {
     const to = this.table.chipAnchor(key);
     if (!to || reducedMotion()) return;
-    const tex = this.textures.chips[value as keyof GameTextures['chips']];
-    if (!tex) return;
+    const tex = this.textures.chips[value];
     const { width, height } = this.app.screen;
     const chip = new Sprite(tex);
     chip.anchor.set(0.5);
@@ -378,7 +451,8 @@ export class GameScene {
       const intensity = 0.8 + Math.min(1, s.mult / 500) * 0.7;
       const at = this.table.chipAnchor(`n:${s.number}`);
       if (!at) continue;
-      const cx = at.x, cy = at.y;
+      const cx = at.x,
+        cy = at.y;
       this.lightning.strike(cx, cy, intensity, crystal ? this.wheel.gemPoint() : undefined);
       sfx.play('strike', intensity);
       this.shake(4 + intensity * 4);
@@ -416,7 +490,7 @@ export class GameScene {
     this.table.showResult(number);
   }
 
-  async payout(amount: number, stake: number, winningKeys: Set<string>, result: number): Promise<Tier | null> {
+  async payout(amount: Cents, stake: Cents, winningKeys: Set<string>, result: number): Promise<Tier | null> {
     this.table.resolveChips(winningKeys);
     if (stake > 0) gsap.delayedCall(0.25, () => sfx.play(winningKeys.size ? 'collect' : 'sweep'));
     if (this.wheelFocused) {
@@ -450,12 +524,16 @@ export class GameScene {
   private shake(px: number) {
     if (reducedMotion()) return;
     gsap.killTweensOf(this.world.position);
-    gsap.fromTo(this.world.position, { x: (Math.random() - 0.5) * px, y: -px * 0.6 }, { x: 0, y: 0, duration: 0.32, ease: 'elastic.out(1.2, 0.35)' });
+    gsap.fromTo(
+      this.world.position,
+      { x: (Math.random() - 0.5) * px, y: -px * 0.6 },
+      { x: 0, y: 0, duration: 0.32, ease: 'elastic.out(1.2, 0.35)' },
+    );
   }
 
   destroy() {
     this.destroyed = true;
     document.removeEventListener('visibilitychange', this.onVisibility);
-    this.initPromise?.then(() => this.app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true }));
+    void this.initPromise?.then(() => this.app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true }));
   }
 }

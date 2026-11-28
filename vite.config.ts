@@ -15,7 +15,7 @@ const groups = [
 /** The WebGL back end is imported at runtime by app.init(); preloading it removes that round trip. */
 const preloadWebGL = (): Plugin => ({
   name: 'preload-webgl-backend',
-  transformIndexHtml(html, ctx) {
+  transformIndexHtml(_html, ctx) {
     const files = Object.keys(ctx.bundle ?? {}).filter((f) => /(WebGLRenderer|RenderTargetSystem|getTexelRangeRects)-[\w-]+\.js$/.test(f));
     return files.map((f) => ({ tag: 'link', attrs: { rel: 'modulepreload', href: `/${f}`, crossorigin: true }, injectTo: 'head' as const }));
   },

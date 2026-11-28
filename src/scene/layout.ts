@@ -3,11 +3,19 @@
 // every bet spot is a quad, not a rectangle. Portrait: a flat vertical table, as mobile tables do.
 // With a rendered table (classic look) the image is placed first and the spots come from the
 // corners the Blender camera exported, so hit areas match the print to the pixel.
-import type { BetKey, OutsideBet } from '../constants';
+import type { BetKey, OutsideBet } from '../engine/rules';
 import { TABLE_ART, WHEEL_ART, type TableArt } from './art';
 
-export interface Pt { x: number; y: number }
-export interface Rect { x: number; y: number; w: number; h: number }
+export interface Pt {
+  x: number;
+  y: number;
+}
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
 export type Quad = [tl: Pt, tr: Pt, br: Pt, bl: Pt];
 
 export interface Spot {
@@ -52,16 +60,29 @@ const RAIL_OVERLAP = 0.26; // the far rail hides the wheel's side wall and a sli
 
 /** Bet spots of a rendered table drawn at `img`. Returns the outline of the printed grid. */
 function artSpots(art: TableArt, img: Rect, spots: Map<BetKey, Spot>): Quad {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
   for (const [key, s] of Object.entries(art.spots)) {
     const at = (i: number): Pt => ({ x: img.x + s.q[i * 2] * img.w, y: img.y + s.q[i * 2 + 1] * img.h });
     const quad: Quad = [at(0), at(1), at(2), at(3)];
     const w = (quad[1].x - quad[0].x + quad[2].x - quad[3].x) / 2;
     const h = (quad[3].y - quad[0].y + quad[2].y - quad[1].y) / 2;
     spots.set(key as BetKey, { quad, cx: img.x + s.c[0] * img.w, cy: img.y + s.c[1] * img.h, w, h, scale: 1, rotated: h > w * 1.5 });
-    for (const p of quad) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+    for (const p of quad) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
   }
-  return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  return [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ];
 }
 const boundsOf = (q: Quad): Rect => ({ x: q[0].x, y: q[0].y, w: q[1].x - q[0].x, h: q[3].y - q[0].y });
 
@@ -89,7 +110,17 @@ export function computeLayout(width: number, height: number): Layout {
     const wheelTop = play.y + 40; // clear of the status pill
     const r = clamp((farY - wheelTop) / (WHEEL_UP + WHEEL_DOWN - RAIL_OVERLAP), 70, Math.min(300, width * 0.26));
     const wheel = { cx: width / 2, cy: farY - (WHEEL_DOWN - RAIL_OVERLAP) * r, r };
-    return { orientation, perspective: true, width, height, play, wheel, wheelFocus: wheel, table: { quad, bounds: boundsOf(quad), image }, spots };
+    return {
+      orientation,
+      perspective: true,
+      width,
+      height,
+      play,
+      wheel,
+      wheelFocus: wheel,
+      table: { quad, bounds: boundsOf(quad), image },
+      spots,
+    };
   }
 
   if (orientation === 'landscape') {
@@ -152,7 +183,17 @@ export function computeLayout(width: number, height: number): Layout {
     const k = Math.min((width - 12) / art.w, tableH / art.h);
     const image: Rect = { x: (width - art.w * k) / 2, y: tableTop + (tableH - art.h * k) / 2, w: art.w * k, h: art.h * k };
     const quad = artSpots(art, image, spots);
-    return { orientation, perspective: false, width, height, play, wheel: wheelAt, wheelFocus, table: { quad, bounds: boundsOf(quad), image }, spots };
+    return {
+      orientation,
+      perspective: false,
+      width,
+      height,
+      play,
+      wheel: wheelAt,
+      wheelFocus,
+      table: { quad, bounds: boundsOf(quad), image },
+      spots,
+    };
   }
   const tableW = Math.min(width - 28, tableH * 0.9);
   const ux = tableW / 4.4;
@@ -162,8 +203,18 @@ export function computeLayout(width: number, height: number): Layout {
 
   const add = (key: BetKey, x: number, y: number, w: number, h: number, rotated = false) => {
     spots.set(key, {
-      quad: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }],
-      cx: x + w / 2, cy: y + h / 2, w, h, scale: 1, rotated,
+      quad: [
+        { x, y },
+        { x: x + w, y },
+        { x: x + w, y: y + h },
+        { x, y: y + h },
+      ],
+      cx: x + w / 2,
+      cy: y + h / 2,
+      w,
+      h,
+      scale: 1,
+      rotated,
     });
   };
   add('n:0', nx, tableTop, ux * 3, uy);
@@ -176,8 +227,10 @@ export function computeLayout(width: number, height: number): Layout {
 
   const bounds: Rect = { x: x0, y: tableTop, w: tableW, h: tableH };
   const quad: Quad = [
-    { x: x0, y: tableTop }, { x: x0 + tableW, y: tableTop },
-    { x: x0 + tableW, y: tableTop + tableH }, { x: x0, y: tableTop + tableH },
+    { x: x0, y: tableTop },
+    { x: x0 + tableW, y: tableTop },
+    { x: x0 + tableW, y: tableTop + tableH },
+    { x: x0, y: tableTop + tableH },
   ];
   return { orientation, perspective: false, width, height, play, wheel: wheelAt, wheelFocus, table: { quad, bounds }, spots };
 }
@@ -189,7 +242,8 @@ export function inset(q: Quad, px: number): Quad {
   const cx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4;
   const cy = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
   return q.map((p) => {
-    const dx = cx - p.x, dy = cy - p.y;
+    const dx = cx - p.x,
+      dy = cy - p.y;
     const len = Math.hypot(dx, dy) || 1;
     return { x: p.x + (dx / len) * px * 1.4, y: p.y + (dy / len) * px * 1.4 };
   }) as Quad;

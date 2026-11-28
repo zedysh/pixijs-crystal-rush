@@ -1,11 +1,12 @@
 // Glue between the round server, the Redux store and the Pixi scene.
 // Server messages are queued so a presentation step never starts before the last one ends.
-import { type BetKey, CHIP_VALUES, type ChipValue } from './constants';
-import type { ServerMessage } from './protocol';
-import { type Transport, createTransport } from './transport';
-import { actions, store } from './store';
+import { type BetKey, CHIP_VALUES, type ChipValue } from '../engine/rules';
+import type { ServerMessage } from '../engine/protocol';
+import { type Transport, createTransport } from '../net/transport';
+import { actions, store } from '../state/store';
 import { sfx } from './audio';
-import type { GameScene } from './scene/GameScene';
+import { celebrates } from './winTier';
+import type { GameScene } from '../scene/GameScene';
 
 export class GameController {
   private transport: Transport | null = null;
@@ -32,8 +33,14 @@ export class GameController {
         scene.setBets(g.bets);
         if (g.phase === 'betting') this.scheduleSend();
       }
-      if (g.quality !== prevQuality) { prevQuality = g.quality; scene.applyQuality(g.quality); }
-      if (g.sound !== prevSound) { prevSound = g.sound; sfx.enabled = g.sound; }
+      if (g.quality !== prevQuality) {
+        prevQuality = g.quality;
+        scene.applyQuality(g.quality);
+      }
+      if (g.sound !== prevSound) {
+        prevSound = g.sound;
+        sfx.enabled = g.sound;
+      }
     });
   }
 
@@ -70,11 +77,25 @@ export class GameController {
     }
   }
 
-  undo() { store.dispatch(actions.undo()); sfx.play('undo'); }
-  clear() { store.dispatch(actions.clear()); sfx.play('sweep'); }
-  repeat() { store.dispatch(actions.repeat()); sfx.play('stack'); }
-  double() { store.dispatch(actions.double()); sfx.play('stack'); }
-  selectChip(v: ChipValue) { if (CHIP_VALUES.includes(v)) store.dispatch(actions.selectChip(v)); }
+  undo() {
+    store.dispatch(actions.undo());
+    sfx.play('undo');
+  }
+  clear() {
+    store.dispatch(actions.clear());
+    sfx.play('sweep');
+  }
+  repeat() {
+    store.dispatch(actions.repeat());
+    sfx.play('stack');
+  }
+  double() {
+    store.dispatch(actions.double());
+    sfx.play('stack');
+  }
+  selectChip(v: ChipValue) {
+    if (CHIP_VALUES.includes(v)) store.dispatch(actions.selectChip(v));
+  }
 
   // ---------- server ----------
 
@@ -98,15 +119,22 @@ export class GameController {
     if (g.phase !== 'betting') return;
     const left = g.closesAt - Date.now();
     const sec = Math.ceil(left / 1000);
-    if (sec <= 5 && sec > 0 && sec !== this.lastTick) { this.lastTick = sec; sfx.play('tick'); }
+    if (sec <= 5 && sec > 0 && sec !== this.lastTick) {
+      this.lastTick = sec;
+      sfx.play('tick');
+    }
     if (left < 350) {
-      if (this.sendTimer) { clearTimeout(this.sendTimer); this.sendTimer = null; this.sendBets(); }
+      if (this.sendTimer) {
+        clearTimeout(this.sendTimer);
+        this.sendTimer = null;
+        this.sendBets();
+      }
       this.scene?.setBettingOpen(false);
     }
   }
 
   private enqueue(step: () => Promise<void> | void) {
-    this.queue = this.queue.then(step).catch((err) => console.error(err));
+    this.queue = this.queue.then(step).catch((err: unknown) => console.error(err));
   }
 
   private onMessage(m: ServerMessage) {
@@ -155,16 +183,21 @@ export class GameController {
         });
         return;
       case 'SETTLE':
-        this.enqueue(async () => {
+        this.enqueue(() => {
           const g = store.getState().game;
           const mult = g.strikes.find((s) => s.number === m.number)?.mult;
-          store.dispatch(actions.settled({
-            balance: m.balance, payout: m.payout, stake: m.stake, wins: m.wins,
-            entry: { roundId: m.roundId, number: m.number, mult },
-          }));
+          store.dispatch(
+            actions.settled({
+              balance: m.balance,
+              payout: m.payout,
+              stake: m.stake,
+              wins: m.wins,
+              entry: { roundId: m.roundId, number: m.number, mult },
+            }),
+          );
           const winning = new Set(m.wins.map((w) => w.key));
-          // Never celebrate a return at or below the stake (no "loss disguised as a win").
-          const celebrate = m.payout > m.stake ? m.payout : 0;
+          // A return at or below the stake gets no banner and no fanfare (see winTier.ts).
+          const celebrate = celebrates(m.payout, m.stake) ? m.payout : 0;
           if (m.payout > 0 && !celebrate) sfx.play('lose');
           // Not awaited: a long count-up must never eat into the next betting window.
           void this.scene?.payout(celebrate, m.stake, winning, m.number);

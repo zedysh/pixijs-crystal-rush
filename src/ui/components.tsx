@@ -1,12 +1,14 @@
 // Presentational UI: no store access here, so every piece renders in Storybook from props alone.
 import { useEffect, useReducer, useRef } from 'react';
-import { CHIP_COLORS, CHIP_VALUES, LIMITS, type ChipValue, colorOf } from '../game/constants';
-import { CHIP_STRIP_URL } from '../game/scene/art';
-import type { Phase } from '../game/store';
-import type { HistoryEntry, Strike } from '../game/protocol';
+import { CHIP_COLORS } from '../scene/theme';
+import { CHIP_VALUES, LIMITS, type ChipValue, colorOf } from '../engine/rules';
+import { CHIP_STRIP_URL } from '../scene/art';
+import type { Phase } from '../state/store';
+import { formatCents, formatChip } from '../engine/money';
+import type { HistoryEntry, Strike } from '../engine/protocol';
 
-const money = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-export const formatMoney = (v: number) => money.format(v);
+/** Cents to display text. Re-exported under the name the components use. */
+export const formatMoney = formatCents;
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
 // ---------- top bar ----------
@@ -24,8 +26,14 @@ export interface TopBarProps {
 }
 
 export function TopBar(p: TopBarProps) {
-  const link = p.connection !== 'online' ? (p.connection === 'connecting' ? 'Connecting' : 'Reconnecting')
-    : p.transport === 'websocket' ? 'Live server' : 'Local server';
+  const link =
+    p.connection !== 'online'
+      ? p.connection === 'connecting'
+        ? 'Connecting'
+        : 'Reconnecting'
+      : p.transport === 'websocket'
+        ? 'Live server'
+        : 'Local server';
   return (
     <header className="topbar">
       <div className="brand">
@@ -33,7 +41,10 @@ export function TopBar(p: TopBarProps) {
         <span className="brand-name">Crystal Rush</span>
       </div>
       <div className="meta">
-        <span className={`link link-${p.connection}`} title={p.transport === 'websocket' ? 'Connected over WebSocket' : 'Round server running in a Web Worker'}>
+        <span
+          className={`link link-${p.connection}`}
+          title={p.transport === 'websocket' ? 'Connected over WebSocket' : 'Round server running in a Web Worker'}
+        >
           {link}
         </span>
         {p.roundId > 0 && <span className="round">Round {p.roundId}</span>}
@@ -51,7 +62,11 @@ export function TopBar(p: TopBarProps) {
         </button>
         {p.onInfo && (
           <button className="icon-btn" onClick={p.onInfo} aria-label="Rules and payouts">
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 11v6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /><circle cx="12" cy="7.6" r="1.3" fill="currentColor" /></svg>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+              <circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
+              <path d="M12 11v6" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+              <circle cx="12" cy="7.6" r="1.3" fill="currentColor" />
+            </svg>
           </button>
         )}
       </div>
@@ -60,10 +75,16 @@ export function TopBar(p: TopBarProps) {
 }
 
 const SpeakerOn = () => (
-  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" /></svg>
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+    <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+    <path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+  </svg>
 );
 const SpeakerOff = () => (
-  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" /><path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+    <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor" />
+    <path d="M16.5 9.5l5 5m0-5l-5 5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+  </svg>
 );
 
 // ---------- status ----------
@@ -98,16 +119,35 @@ export function StatusPill(p: StatusProps) {
   const remaining = Math.max(0, p.closesAt - Date.now());
   let text: string;
   switch (p.phase) {
-    case 'connecting': text = 'Connecting to the table'; break;
-    case 'betting': text = 'Place your bets'; break;
-    case 'closed': text = 'Bets closed'; break;
-    case 'striking': text = p.strikes === 1 ? 'Crystal strike on 1 number' : `Crystal strike on ${p.strikes} numbers`; break;
-    case 'spinning': text = 'Ball in play'; break;
-    case 'result': text = p.result !== null ? resultLabel(p.result) : 'Result'; break;
+    case 'connecting':
+      text = 'Connecting to the table';
+      break;
+    case 'betting':
+      text = 'Place your bets';
+      break;
+    case 'closed':
+      text = 'Bets closed';
+      break;
+    case 'striking':
+      text = p.strikes === 1 ? 'Crystal strike on 1 number' : `Crystal strike on ${p.strikes} numbers`;
+      break;
+    case 'spinning':
+      text = 'Ball in play';
+      break;
+    case 'result':
+      text = p.result !== null ? resultLabel(p.result) : 'Result';
+      break;
     case 'payout':
-      text = p.win && p.win.amount > p.win.stake ? `You won ${formatMoney(p.win.amount)}`
-        : p.win && p.win.stake > 0 ? (p.win.amount > 0 ? `Returned ${formatMoney(p.win.amount)}` : 'No win this round')
-        : p.result !== null ? resultLabel(p.result) : 'Round over';
+      text =
+        p.win && p.win.amount > p.win.stake
+          ? `You won ${formatMoney(p.win.amount)}`
+          : p.win && p.win.stake > 0
+            ? p.win.amount > 0
+              ? `Returned ${formatMoney(p.win.amount)}`
+              : 'No win this round'
+            : p.result !== null
+              ? resultLabel(p.result)
+              : 'Round over';
       break;
   }
   const urgent = p.phase === 'betting' && secs <= 3;
@@ -117,7 +157,10 @@ export function StatusPill(p: StatusProps) {
       {p.phase === 'betting' && <span className="status-secs">{secs}</span>}
       {p.phase === 'betting' && (
         <span className="status-bar" aria-hidden>
-          <span key={p.roundId} style={{ animationDuration: `${remaining}ms`, width: `${Math.min(100, (remaining / Math.max(1, p.bettingMs)) * 100)}%` }} />
+          <span
+            key={p.roundId}
+            style={{ animationDuration: `${remaining}ms`, width: `${Math.min(100, (remaining / Math.max(1, p.bettingMs)) * 100)}%` }}
+          />
         </span>
       )}
     </div>
@@ -133,7 +176,10 @@ export function ResultTile({ entry }: { entry: HistoryEntry | undefined }) {
   return (
     <div className={`result-tile hist-${c}`} key={entry.roundId} aria-label={`Last result ${entry.number}`}>
       <span className="result-n">{entry.number}</span>
-      <span className="result-c">{entry.number === 0 ? 'Zero' : c === 'red' ? 'Red' : 'Black'}{entry.mult ? ` ${entry.mult}×` : ''}</span>
+      <span className="result-c">
+        {entry.number === 0 ? 'Zero' : c === 'red' ? 'Red' : 'Black'}
+        {entry.mult ? ` ${entry.mult}×` : ''}
+      </span>
     </div>
   );
 }
@@ -168,28 +214,61 @@ export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => vo
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} className="info" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
+    <dialog
+      ref={ref}
+      className="info"
+      onClose={onClose}
+      onClick={(e) => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
       <div className="info-body">
         <h2>How Crystal Rush pays</h2>
         <p>
-          Before each spin the crystal strikes between 1 and 10 numbers and charges each with a multiplier from 50× to 500×.
-          A straight-up bet on a struck number that wins pays that multiplier.
+          Before each spin the crystal strikes between 1 and 10 numbers and charges each with a multiplier from 50× to 500×. A straight-up
+          bet on a struck number that wins pays that multiplier.
         </p>
         <table>
-          <thead><tr><th scope="col">Bet</th><th scope="col">Covers</th><th scope="col">Pays</th></tr></thead>
+          <thead>
+            <tr>
+              <th scope="col">Bet</th>
+              <th scope="col">Covers</th>
+              <th scope="col">Pays</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr><td>Straight up, struck</td><td>1 number</td><td>50–500 to 1</td></tr>
-            <tr><td>Straight up</td><td>1 number</td><td>29 to 1</td></tr>
-            <tr><td>Dozen or column</td><td>12 numbers</td><td>2 to 1</td></tr>
-            <tr><td>Red, black, odd, even, 1–18, 19–36</td><td>18 numbers</td><td>1 to 1</td></tr>
+            <tr>
+              <td>Straight up, struck</td>
+              <td>1 number</td>
+              <td>50–500 to 1</td>
+            </tr>
+            <tr>
+              <td>Straight up</td>
+              <td>1 number</td>
+              <td>29 to 1</td>
+            </tr>
+            <tr>
+              <td>Dozen or column</td>
+              <td>12 numbers</td>
+              <td>2 to 1</td>
+            </tr>
+            <tr>
+              <td>Red, black, odd, even, 1–18, 19–36</td>
+              <td>18 numbers</td>
+              <td>1 to 1</td>
+            </tr>
           </tbody>
         </table>
         <p className="info-small">
-          Limits: {LIMITS.minBet} minimum, {LIMITS.maxStraight} on a number, {LIMITS.maxOutside} on an outside bet, {LIMITS.maxTotal} a round.
-          Keys 1–5 pick a chip, Z undoes. Tap the win panel to skip the count.
+          Limits: {formatChip(LIMITS.minBet)} minimum, {formatChip(LIMITS.maxStraight)} on a number, {formatChip(LIMITS.maxOutside)} on an
+          outside bet, {formatChip(LIMITS.maxTotal)} a round. Keys 1–5 pick a chip, Z undoes. Tap the win panel to skip the count.
         </p>
-        <p className="info-small">This is a portfolio demo that plays with credits. The multiplier odds are illustrative and not certified.</p>
-        <button className="key info-close" onClick={onClose}><span>Close</span></button>
+        <p className="info-small">
+          This is a portfolio demo that plays with credits. The multiplier odds are illustrative and not certified.
+        </p>
+        <button className="key info-close" onClick={onClose}>
+          <span>Close</span>
+        </button>
       </div>
     </dialog>
   );
@@ -213,7 +292,11 @@ export function History({ entries }: { entries: HistoryEntry[] }) {
 
 // ---------- chips and controls ----------
 
-export interface ChipRackProps { selected: ChipValue; onSelect: (v: ChipValue) => void; disabled?: boolean }
+export interface ChipRackProps {
+  selected: ChipValue;
+  onSelect: (v: ChipValue) => void;
+  disabled?: boolean;
+}
 
 export function ChipRack({ selected, onSelect, disabled }: ChipRackProps) {
   return (
@@ -230,13 +313,18 @@ export function ChipRack({ selected, onSelect, disabled }: ChipRackProps) {
             disabled={disabled}
             className={`chip${selected === v ? ' selected' : ''}${CHIP_STRIP_URL ? ' chip-rendered' : ''}`}
             style={{
-              ['--chip' as string]: hex(c.face), ['--chip-edge' as string]: hex(c.edge), ['--chip-text' as string]: hex(c.text),
+              ['--chip' as string]: hex(c.face),
+              ['--chip-edge' as string]: hex(c.edge),
+              ['--chip-text' as string]: hex(c.text),
               // the rendered strip holds the chips side by side, in CHIP_VALUES order
-              ...(CHIP_STRIP_URL && { backgroundImage: `url(${CHIP_STRIP_URL})`, backgroundPosition: `${(i / (CHIP_VALUES.length - 1)) * 100}% 0` }),
+              ...(CHIP_STRIP_URL && {
+                backgroundImage: `url(${CHIP_STRIP_URL})`,
+                backgroundPosition: `${(i / (CHIP_VALUES.length - 1)) * 100}% 0`,
+              }),
             }}
             onClick={() => onSelect(v)}
           >
-            <span>{v < 1 ? '½' : v}</span>
+            <span>{formatChip(v)}</span>
           </button>
         );
       })}
@@ -256,13 +344,33 @@ export interface BetControlsProps {
 }
 
 const IconUndo = () => (
-  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M9 4L4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+    <path
+      d="M9 4L4 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
 );
 const IconClear = () => (
-  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" /></svg>
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+    <path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" />
+  </svg>
 );
 const IconRepeat = () => (
-  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden><path d="M19 8a8 8 0 1 0 1 6M19 3v5h-5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+    <path
+      d="M19 8a8 8 0 1 0 1 6M19 3v5h-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
 );
 
 export function Plate({ label, value, className = '' }: { label: string; value: number; className?: string }) {
@@ -279,18 +387,22 @@ export function BetControls(p: BetControlsProps) {
   return (
     <div className="controls">
       <button className="key" onClick={p.onUndo} disabled={p.disabled || !p.canUndo} title="Undo last chip (Z)">
-        <IconUndo /><span>Undo</span>
+        <IconUndo />
+        <span>Undo</span>
       </button>
       <button className="key" onClick={p.onClear} disabled={p.disabled || !hasBets} title="Clear all bets">
-        <IconClear /><span>Clear</span>
+        <IconClear />
+        <span>Clear</span>
       </button>
       {hasBets ? (
         <button className="key" onClick={p.onDouble} disabled={p.disabled} title="Double every bet">
-          <b className="key-x2">×2</b><span>Double</span>
+          <b className="key-x2">×2</b>
+          <span>Double</span>
         </button>
       ) : (
         <button className="key" onClick={p.onRepeat} disabled={p.disabled || !p.canRepeat} title="Repeat your last bets">
-          <IconRepeat /><span>Repeat</span>
+          <IconRepeat />
+          <span>Repeat</span>
         </button>
       )}
       <Plate label="Total bet" value={p.totalBet} className="plate-total" />
@@ -305,5 +417,9 @@ export function Notice({ text, onDismiss }: { text: string | null; onDismiss: ()
     return () => clearTimeout(id);
   }, [text, onDismiss]);
   if (!text) return null;
-  return <div className="notice" role="alert" onClick={onDismiss}>{text}</div>;
+  return (
+    <div className="notice" role="alert" onClick={onDismiss}>
+      {text}
+    </div>
+  );
 }

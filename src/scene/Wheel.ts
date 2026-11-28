@@ -7,7 +7,8 @@
 // The vector wheel shows instantly; useRenders() then swaps in the Blender-rendered sprites.
 import { BitmapText, Container, FillGradient, Graphics, Sprite, Text } from 'pixi.js';
 import gsap from 'gsap';
-import { PALETTE, THEME, WHEEL_ORDER, colorOf } from '../constants';
+import { PALETTE, THEME } from './theme';
+import { WHEEL_ORDER, colorOf } from '../engine/rules';
 import { WHEEL_RIM, WHEEL_THICK, WHEEL_TILT } from './layout';
 import { BITMAP_FONT, FONT_DISPLAY } from './textures';
 import { WHEEL_ART, type RenderMeta, type WheelTextures } from './art';
@@ -16,8 +17,12 @@ const R = 200; // design radius; the whole wheel is scaled to the layout
 const RO = R * WHEEL_RIM; // outer rim
 const THICK = (R * WHEEL_THICK) / WHEEL_TILT; // side wall, in disc space
 const STEP = (Math.PI * 2) / WHEEL_ORDER.length;
-const NUM_IN = 128, NUM_OUT = 154, POCKET_IN = 100;
-const TRACK_R = 178, REST_R = 114, BALL_R = 7;
+const NUM_IN = 128,
+  NUM_OUT = 154,
+  POCKET_IN = 100;
+const TRACK_R = 178,
+  REST_R = 114,
+  BALL_R = 7;
 const ROTOR_SPEED = 0.32; // rad/s, clockwise
 const VECTOR_GEM_Y = -61; // crystal centre above the wheel axis on the vector wheel, in design px
 
@@ -43,7 +48,8 @@ export class Wheel extends Container {
   private ballAngle = -Math.PI / 2;
   private ballRadius = TRACK_R;
   // Wall-clock driven, so the ball lands on time even when the frame rate drops.
-  private spin: null | { start: number; dur: number; from: number; to: number; fromRadius: number; number: number; resolve: () => void } = null;
+  private spin: null | { start: number; dur: number; from: number; to: number; fromRadius: number; number: number; resolve: () => void } =
+    null;
   private epoch = performance.now();
   private landed: number | null = null;
   onBounce?: () => void;
@@ -85,8 +91,11 @@ export class Wheel extends Container {
     const side = new FillGradient({
       end: { x: 1, y: 0 },
       colorStops: [
-        { offset: 0, color: T.wheelSide[0] }, { offset: 0.22, color: T.wheelSide[1] },
-        { offset: 0.5, color: T.wheelSide[0] }, { offset: 0.86, color: T.wheelSide[1] }, { offset: 1, color: T.wheelSide[0] },
+        { offset: 0, color: T.wheelSide[0] },
+        { offset: 0.22, color: T.wheelSide[1] },
+        { offset: 0.5, color: T.wheelSide[0] },
+        { offset: 0.86, color: T.wheelSide[1] },
+        { offset: 1, color: T.wheelSide[0] },
       ],
     });
     g.circle(0, THICK, RO).fill(side);
@@ -95,8 +104,13 @@ export class Wheel extends Container {
 
     // Top face of the rim, lit from the upper left.
     const rim = new FillGradient({
-      start: { x: 0.15, y: 0 }, end: { x: 0.85, y: 1 },
-      colorStops: [{ offset: 0, color: T.wheelRim[0] }, { offset: 0.55, color: T.wheelRim[1] }, { offset: 1, color: T.wheelRim[0] }],
+      start: { x: 0.15, y: 0 },
+      end: { x: 0.85, y: 1 },
+      colorStops: [
+        { offset: 0, color: T.wheelRim[0] },
+        { offset: 0.55, color: T.wheelRim[1] },
+        { offset: 1, color: T.wheelRim[0] },
+      ],
     });
     g.circle(0, 0, RO).fill(rim);
     g.circle(0, 0, RO - 2).stroke({ width: 2.5, color: T.trim, alpha: 0.85 });
@@ -105,9 +119,15 @@ export class Wheel extends Container {
     // Bowl: falls away from the lip toward the rotor.
     const bowl = new FillGradient({
       type: 'radial',
-      center: { x: 0.5, y: 0.5 }, innerRadius: 0.39,
-      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
-      colorStops: [{ offset: 0, color: T.bowl[0] }, { offset: 0.75, color: T.bowl[1] }, { offset: 1, color: T.wheelRim[0] }],
+      center: { x: 0.5, y: 0.5 },
+      innerRadius: 0.39,
+      outerCenter: { x: 0.5, y: 0.5 },
+      outerRadius: 0.5,
+      colorStops: [
+        { offset: 0, color: T.bowl[0] },
+        { offset: 0.75, color: T.bowl[1] },
+        { offset: 1, color: T.wheelRim[0] },
+      ],
     });
     g.circle(0, 0, 193).fill(bowl);
     g.circle(0, 0, 186).stroke({ width: 1, color: 0xffffff, alpha: 0.12 }); // ball track groove
@@ -158,20 +178,29 @@ export class Wheel extends Container {
     // cone
     const cone = new FillGradient({
       type: 'radial',
-      center: { x: 0.4, y: 0.34 }, innerRadius: 0,
-      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
-      colorStops: [{ offset: 0, color: T.cone[0] }, { offset: 1, color: T.cone[1] }],
+      center: { x: 0.4, y: 0.34 },
+      innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 },
+      outerRadius: 0.5,
+      colorStops: [
+        { offset: 0, color: T.cone[0] },
+        { offset: 1, color: T.cone[1] },
+      ],
     });
     g.circle(0, 0, POCKET_IN - 2).fill(cone);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * Math.PI * 2;
-      g.moveTo(0, 0).lineTo(Math.cos(a) * (POCKET_IN - 3), Math.sin(a) * (POCKET_IN - 3)).stroke({ width: 1, color: 0x000000, alpha: 0.16 });
+      g.moveTo(0, 0)
+        .lineTo(Math.cos(a) * (POCKET_IN - 3), Math.sin(a) * (POCKET_IN - 3))
+        .stroke({ width: 1, color: 0x000000, alpha: 0.16 });
     }
     // four arms of the turret
     for (let i = 0; i < 4; i++) {
       g.save();
       g.rotateTransform((i / 4) * Math.PI * 2 + Math.PI / 4);
-      g.roundRect(-3.5, -POCKET_IN + 10, 7, POCKET_IN - 34, 3.5).fill(T.metal[2]).stroke({ width: 1, color: T.metal[1], alpha: 0.8 });
+      g.roundRect(-3.5, -POCKET_IN + 10, 7, POCKET_IN - 34, 3.5)
+        .fill(T.metal[2])
+        .stroke({ width: 1, color: T.metal[1], alpha: 0.8 });
       g.circle(0, -POCKET_IN + 14, 6).fill(T.metal[1]);
       g.restore();
     }
@@ -197,10 +226,13 @@ export class Wheel extends Container {
   /** A fixed light over the spinning rotor: the wheel turns, the highlights stay put. */
   private buildLighting() {
     const shade = new FillGradient({
-      start: { x: 0.2, y: 0 }, end: { x: 0.8, y: 1 },
+      start: { x: 0.2, y: 0 },
+      end: { x: 0.8, y: 1 },
       colorStops: [
-        { offset: 0, color: 'rgba(255,255,255,0.20)' }, { offset: 0.45, color: 'rgba(255,255,255,0)' },
-        { offset: 0.55, color: 'rgba(0,0,0,0)' }, { offset: 1, color: 'rgba(0,0,0,0.42)' },
+        { offset: 0, color: 'rgba(255,255,255,0.20)' },
+        { offset: 0.45, color: 'rgba(255,255,255,0)' },
+        { offset: 0.55, color: 'rgba(0,0,0,0)' },
+        { offset: 1, color: 'rgba(0,0,0,0.42)' },
       ],
     });
     const g = this.lighting.circle(0, 0, NUM_OUT + 6).fill(shade);
@@ -219,8 +251,10 @@ export class Wheel extends Container {
     const metal = new FillGradient({
       end: { x: 1, y: 0 },
       colorStops: [
-        { offset: 0, color: T.metal[0] }, { offset: 0.3, color: T.metal[1] },
-        { offset: 0.58, color: T.metal[2] }, { offset: 1, color: T.metal[0] },
+        { offset: 0, color: T.metal[0] },
+        { offset: 0.3, color: T.metal[1] },
+        { offset: 0.58, color: T.metal[2] },
+        { offset: 1, color: T.metal[0] },
       ],
     });
     const drum = (r: number, y0: number, y1: number) => {
@@ -235,13 +269,20 @@ export class Wheel extends Container {
     drum(23, -20, -25);
     drum(9, -25, -34);
     // gem: four facets around a vertical axis
-    const top = -66, mid = -48, base = -32, w = 15;
+    const top = -66,
+      mid = -48,
+      base = -32,
+      w = 15;
     g.poly([0, top, -w, mid, 0, base]).fill(T.gem[1]);
     g.poly([0, top, w, mid, 0, base]).fill(T.gem[2]);
     g.poly([0, top, -w, mid, -3, mid + 2]).fill(T.gem[0]);
     g.poly([0, top, 3, mid + 2, w, mid]).fill({ color: T.gem[0], alpha: 0.45 });
     g.poly([0, top, w, mid, 0, base, -w, mid]).stroke({ width: 1, color: 0xffffff, alpha: 0.8 });
-    g.moveTo(-w, mid).lineTo(-3, mid + 2).lineTo(3, mid + 2).lineTo(w, mid).stroke({ width: 1, color: 0xffffff, alpha: 0.6 });
+    g.moveTo(-w, mid)
+      .lineTo(-3, mid + 2)
+      .lineTo(3, mid + 2)
+      .lineTo(w, mid)
+      .stroke({ width: 1, color: 0xffffff, alpha: 0.6 });
     this.turret.addChild(g);
   }
 
@@ -249,10 +290,13 @@ export class Wheel extends Container {
   private buildGemGlow() {
     const glow = new FillGradient({
       type: 'radial',
-      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
-      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
+      center: { x: 0.5, y: 0.5 },
+      innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 },
+      outerRadius: 0.5,
       colorStops: [
-        { offset: 0, color: 'rgba(210,255,250,0.95)' }, { offset: 0.25, color: 'rgba(138,245,232,0.5)' },
+        { offset: 0, color: 'rgba(210,255,250,0.95)' },
+        { offset: 0.25, color: 'rgba(138,245,232,0.5)' },
         { offset: 1, color: 'rgba(138,245,232,0)' },
       ],
     });
@@ -300,10 +344,14 @@ export class Wheel extends Container {
   private buildBall() {
     const ivory = THEME.name === 'classic';
     const body = new Graphics()
-      .circle(0, 0, BALL_R).fill(ivory ? 0xf7f4ea : 0xf4f1ff)
-      .circle(1.5, 2, BALL_R - 2).fill({ color: ivory ? 0xb8b0a0 : 0xb9b2d6, alpha: 0.55 })
-      .circle(-2.2, -2.4, 2.6).fill(0xffffff)
-      .circle(0, 0, BALL_R).stroke({ width: 1, color: ivory ? 0x6e675c : 0x8a80ad, alpha: 0.9 });
+      .circle(0, 0, BALL_R)
+      .fill(ivory ? 0xf7f4ea : 0xf4f1ff)
+      .circle(1.5, 2, BALL_R - 2)
+      .fill({ color: ivory ? 0xb8b0a0 : 0xb9b2d6, alpha: 0.55 })
+      .circle(-2.2, -2.4, 2.6)
+      .fill(0xffffff)
+      .circle(0, 0, BALL_R)
+      .stroke({ width: 1, color: ivory ? 0x6e675c : 0x8a80ad, alpha: 0.9 });
     this.ball.addChild(body);
   }
 
@@ -312,7 +360,8 @@ export class Wheel extends Container {
     this.clearStrikes();
     for (const s of strikes) {
       const a = pocketAngle(s.number);
-      const a0 = a - STEP / 2, a1 = a + STEP / 2;
+      const a0 = a - STEP / 2,
+        a1 = a + STEP / 2;
       const w = new Graphics()
         .moveTo(Math.cos(a0) * POCKET_IN, Math.sin(a0) * POCKET_IN)
         .arc(0, 0, NUM_OUT, a0, a1)
@@ -334,7 +383,8 @@ export class Wheel extends Container {
 
   revealMarker(index: number) {
     const items = this.markers.children;
-    const w = items[index * 2], t = items[index * 2 + 1];
+    const w = items.at(index * 2),
+      t = items.at(index * 2 + 1);
     if (w) w.alpha = 1;
     if (t) t.alpha = 1;
   }
@@ -392,7 +442,10 @@ export class Wheel extends Container {
         const hop = Math.abs(Math.sin(q * Math.PI * 2.5)) * (1 - q) * 18;
         this.ballRadius = 150 - (150 - REST_R) * Math.min(1, q * 1.25) + hop;
         const bouncePhase = Math.floor(q * 2.5);
-        if (bouncePhase !== this.lastBounce) { this.lastBounce = bouncePhase; this.onBounce?.(); }
+        if (bouncePhase !== this.lastBounce) {
+          this.lastBounce = bouncePhase;
+          this.onBounce?.();
+        }
       }
       if (p >= 1) {
         this.spin = null;

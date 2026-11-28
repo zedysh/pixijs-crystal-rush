@@ -2,11 +2,16 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { useEffect, useRef } from 'react';
 import { Application } from 'pixi.js';
-import { Wheel } from '../game/scene/Wheel';
-import { installBitmapFont, FONT_DISPLAY } from '../game/scene/textures';
-import { loadWheelTextures } from '../game/scene/art';
+import { Wheel } from '../scene/Wheel';
+import { installBitmapFont, FONT_DISPLAY } from '../scene/textures';
+import { loadWheelTextures } from '../scene/art';
 
-interface Args { number: number; spinMs: number; strikes: string; size: number }
+interface Args {
+  number: number;
+  spinMs: number;
+  strikes: string;
+  size: number;
+}
 
 function WheelStage({ number, spinMs, strikes, size }: Args) {
   const host = useRef<HTMLDivElement>(null);
@@ -14,10 +19,14 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
   const strikesRef = useRef(strikes);
   strikesRef.current = strikes;
   const applyStrikes = (w: Wheel, value: string) => {
-    const list = value.split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
-      const [n, m] = s.split(':').map(Number);
-      return { number: n, mult: m || 50 };
-    });
+    const list = value
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => {
+        const [n, m] = s.split(':').map(Number);
+        return { number: n, mult: m || 50 };
+      });
     w.setStrikes(list);
     list.forEach((_, i) => w.revealMarker(i));
   };
@@ -26,7 +35,14 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
     const app = new Application();
     let wheel: Wheel | null = null;
     const ready = (async () => {
-      await app.init({ width: size, height: size, antialias: true, backgroundAlpha: 0, autoDensity: true, resolution: Math.min(devicePixelRatio, 2) });
+      await app.init({
+        width: size,
+        height: size,
+        antialias: true,
+        backgroundAlpha: 0,
+        autoDensity: true,
+        resolution: Math.min(devicePixelRatio, 2),
+      });
       await document.fonts.load(`600 20px "${FONT_DISPLAY}"`);
       installBitmapFont();
       host.current?.appendChild(app.canvas);
@@ -34,13 +50,18 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
       wheel.position.set(size / 2, size / 2);
       wheel.scale.set((size / 2 - 8) / Wheel.DESIGN_RADIUS);
       app.stage.addChild(wheel);
-      app.ticker.add(() => wheel!.update());
+      const live = wheel;
+      app.ticker.add(() => live.update());
       wheelRef.current = wheel;
       // the vector wheel is on screen at once; the Blender renders replace it when they arrive
-      loadWheelTextures(false).then((tex) => wheel?.useRenders(tex)).catch(() => undefined);
+      loadWheelTextures(false)
+        .then((tex) => wheel?.useRenders(tex))
+        .catch(() => undefined);
       applyStrikes(wheel, strikesRef.current);
     })();
-    return () => { ready.then(() => app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true })); };
+    return () => {
+      void ready.then(() => app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true }));
+    };
   }, [size]);
 
   useEffect(() => {
@@ -50,7 +71,14 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
   return (
     <div>
       <div ref={host} style={{ width: size, height: size }} />
-      <button className="ctl" style={{ marginTop: 12 }} onClick={() => { wheelRef.current?.resetBall(); void wheelRef.current?.spinTo(number, spinMs); }}>
+      <button
+        className="ctl"
+        style={{ marginTop: 12 }}
+        onClick={() => {
+          wheelRef.current?.resetBall();
+          void wheelRef.current?.spinTo(number, spinMs);
+        }}
+      >
         Spin to {number}
       </button>
     </div>

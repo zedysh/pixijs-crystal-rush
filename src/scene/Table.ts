@@ -5,15 +5,27 @@
 // areas, chips and highlights are the same code in both cases.
 import { BitmapText, Container, FillGradient, Graphics, Polygon, Sprite, Text, type FederatedPointerEvent, type Texture } from 'pixi.js';
 import gsap from 'gsap';
-import {
-  type BetKey, type Bets, CHIP_VALUES, OUTSIDE_LABELS, PALETTE, THEME, type OutsideBet, colorOf, coveredNumbers,
-} from '../constants';
-import type { Strike } from '../protocol';
-import { type Layout, type Pt, type Quad, type Spot, flat, inset } from './layout';
-import { BITMAP_FONT, FONT_UI, type GameTextures, chipFor, formatShort } from './textures';
+import { type BetKey, type Bets, CHIP_VALUES, OUTSIDE_LABELS, type OutsideBet, colorOf, coveredNumbers } from '../engine/rules';
+import { formatChip } from '../engine/money';
+import { PALETTE, THEME } from './theme';
+import type { Strike } from '../engine/protocol';
+import { type Layout, type Pt, type Spot, flat, inset } from './layout';
+import { BITMAP_FONT, FONT_UI, type GameTextures, chipFor } from './textures';
 
-interface SpotView { key: BetKey; spot: Spot; hover: Graphics }
-interface Stack { root: Container; body: Container; badge: Container; label: BitmapText; amount: number }
+interface SpotView {
+  key: BetKey;
+  spot: Spot;
+  hover: Graphics;
+}
+interface Stack {
+  root: Container;
+  body: Container;
+  badge: Container;
+  /** The pill behind the badge label; redrawn when the amount changes width. */
+  badgeBg: Graphics;
+  label: BitmapText;
+  amount: number;
+}
 
 const MAX_LAYERS = 5;
 
@@ -94,8 +106,10 @@ export class Table extends Container {
     const T = THEME;
     const q = layout.table.quad;
     const grow = (side: number, top: number, bottom: number, skew = 1.12): Pt[] => [
-      { x: q[0].x - side, y: q[0].y - top }, { x: q[1].x + side, y: q[1].y - top },
-      { x: q[2].x + side * skew, y: q[2].y + bottom }, { x: q[3].x - side * skew, y: q[3].y + bottom },
+      { x: q[0].x - side, y: q[0].y - top },
+      { x: q[1].x + side, y: q[1].y - top },
+      { x: q[2].x + side * skew, y: q[2].y + bottom },
+      { x: q[3].x - side * skew, y: q[3].y + bottom },
     ];
     const p = layout.perspective;
     const railOuter = grow(p ? 18 : 10, p ? 14 : 10, p ? 22 : 10);
@@ -103,14 +117,26 @@ export class Table extends Container {
 
     const rail = new FillGradient({
       end: { x: 0, y: 1 },
-      colorStops: [{ offset: 0, color: T.rail[0] }, { offset: 0.5, color: T.rail[1] }, { offset: 0.85, color: T.rail[0] }, { offset: 1, color: T.rail[1] }],
+      colorStops: [
+        { offset: 0, color: T.rail[0] },
+        { offset: 0.5, color: T.rail[1] },
+        { offset: 0.85, color: T.rail[0] },
+        { offset: 1, color: T.rail[1] },
+      ],
     });
     const felt = new FillGradient({
       end: { x: 0, y: 1 },
-      colorStops: [{ offset: 0, color: T.felt[1] }, { offset: 0.25, color: T.felt[0] }, { offset: 1, color: T.felt[1] }],
+      colorStops: [
+        { offset: 0, color: T.felt[1] },
+        { offset: 0.25, color: T.felt[0] },
+        { offset: 1, color: T.felt[1] },
+      ],
     });
     const g = this.surface.clear();
-    g.roundShape(railOuter.map((pt) => ({ x: pt.x, y: pt.y + 12 })), 22).fill({ color: 0x000000, alpha: 0.4 });
+    g.roundShape(
+      railOuter.map((pt) => ({ x: pt.x, y: pt.y + 12 })),
+      22,
+    ).fill({ color: 0x000000, alpha: 0.4 });
     g.roundShape(railOuter, 22).fill(rail).stroke({ width: 1.5, color: T.trim, alpha: 0.75 });
     g.roundShape(feltEdge, 12).fill(felt);
     g.roundShape(feltEdge, 12).stroke({ width: 8, color: 0x000000, alpha: 0.22, alignment: 1 }); // rail casts onto the felt
@@ -119,9 +145,14 @@ export class Table extends Container {
     const b = layout.table.bounds;
     const pool = new FillGradient({
       type: 'radial',
-      center: { x: 0.5, y: 0.5 }, innerRadius: 0,
-      outerCenter: { x: 0.5, y: 0.5 }, outerRadius: 0.5,
-      colorStops: [{ offset: 0, color: 'rgba(255,255,255,0.13)' }, { offset: 1, color: 'rgba(255,255,255,0)' }],
+      center: { x: 0.5, y: 0.5 },
+      innerRadius: 0,
+      outerCenter: { x: 0.5, y: 0.5 },
+      outerRadius: 0.5,
+      colorStops: [
+        { offset: 0, color: 'rgba(255,255,255,0.13)' },
+        { offset: 1, color: 'rgba(255,255,255,0)' },
+      ],
     });
     g.ellipse(b.x + b.w / 2, b.y + b.h * 0.45, b.w * 0.46, b.h * 0.62).fill(pool);
   }
@@ -145,7 +176,12 @@ export class Table extends Container {
         // zero is a long pill that follows its (slanted) cell
         const pill = inset(spot.quad, Math.min(spot.w, spot.h) * 0.13);
         const rad = Math.min(spot.w, spot.h) * 0.32;
-        this.print.roundShape(pill.map((pt) => ({ x: pt.x + 1, y: pt.y + 2 })), rad).fill({ color: 0x000000, alpha: 0.28 });
+        this.print
+          .roundShape(
+            pill.map((pt) => ({ x: pt.x + 1, y: pt.y + 2 })),
+            rad,
+          )
+          .fill({ color: 0x000000, alpha: 0.28 });
         this.print.roundShape(pill, rad).fill(color).stroke(edge);
       } else {
         this.print.ellipse(spot.cx + 1, spot.cy + 2, rx, ry).fill({ color: 0x000000, alpha: 0.28 });
@@ -179,8 +215,10 @@ export class Table extends Container {
       const b2 = (spot.rotated ? spot.w : spot.h) * 0.3;
       const pts2 = spot.rotated ? [0, -a, b2, 0, 0, a, -b2, 0] : [-a, 0, 0, -b2, a, 0, 0, b2];
       const d = new Graphics()
-        .poly(pts2.map((v, i) => v + (i % 2 ? 2 : 1))).fill({ color: 0x000000, alpha: 0.28 })
-        .poly(pts2).fill(key === 'red' ? T.red : T.black)
+        .poly(pts2.map((v, i) => v + (i % 2 ? 2 : 1)))
+        .fill({ color: 0x000000, alpha: 0.28 })
+        .poly(pts2)
+        .fill(key === 'red' ? T.red : T.black)
         .stroke({ width: 1.2, color: 0xffffff, alpha: 0.35 });
       d.position.set(spot.cx, spot.cy);
       this.labels.addChild(d);
@@ -189,7 +227,13 @@ export class Table extends Container {
       const text = OUTSIDE_LABELS[key as OutsideBet];
       const txt = new Text({
         text,
-        style: { fontFamily: FONT_UI, fontWeight: '700', fontSize: Math.max(10, Math.min(minSide * 0.44, (long * 0.82) / (text.length * 0.56))), fill: T.line, letterSpacing: 0.4 },
+        style: {
+          fontFamily: FONT_UI,
+          fontWeight: '700',
+          fontSize: Math.max(10, Math.min(minSide * 0.44, (long * 0.82) / (text.length * 0.56))),
+          fill: T.line,
+          letterSpacing: 0.4,
+        },
         resolution: 2,
       });
       txt.anchor.set(0.5);
@@ -241,7 +285,9 @@ export class Table extends Container {
     const layers = Math.max(1, Math.min(MAX_LAYERS, Math.round(amount / value)));
     const lift = size * 0.12;
     stack.body.removeChildren().forEach((c) => c.destroy());
-    const shadow = new Graphics().ellipse(size * 0.08, size * 0.12, size * 0.52, size * 0.52 * squash).fill({ color: 0x000000, alpha: 0.4 });
+    const shadow = new Graphics()
+      .ellipse(size * 0.08, size * 0.12, size * 0.52, size * 0.52 * squash)
+      .fill({ color: 0x000000, alpha: 0.4 });
     stack.body.addChild(shadow);
     for (let i = 0; i < layers; i++) {
       const edge = new Sprite(tex);
@@ -259,11 +305,15 @@ export class Table extends Container {
     const plain = (CHIP_VALUES as readonly number[]).includes(amount);
     stack.badge.visible = !plain;
     if (!plain) {
-      stack.label.text = formatShort(amount);
+      stack.label.text = formatChip(amount);
       stack.label.style.fontSize = Math.max(10, size * 0.3);
-      const w = stack.label.width + size * 0.26, h = size * 0.42;
-      const bg = stack.badge.children[0] as Graphics;
-      bg.clear().roundRect(-w / 2, -h / 2, w, h, h / 2).fill({ color: 0x0b0616, alpha: 0.88 }).stroke({ width: 1, color: PALETTE.champagne, alpha: 0.8 });
+      const w = stack.label.width + size * 0.26,
+        h = size * 0.42;
+      stack.badgeBg
+        .clear()
+        .roundRect(-w / 2, -h / 2, w, h, h / 2)
+        .fill({ color: 0x0b0616, alpha: 0.88 })
+        .stroke({ width: 1, color: PALETTE.champagne, alpha: 0.8 });
       stack.badge.position.set(0, -(layers - 1) * lift - size * 0.5 * squash - h * 0.62);
     }
     stack.amount = amount;
@@ -289,12 +339,13 @@ export class Table extends Container {
         const badge = new Container();
         const label = new BitmapText({ text: '', style: { fontFamily: BITMAP_FONT, fontSize: 14 } });
         label.anchor.set(0.5);
-        badge.addChild(new Graphics(), label);
+        const badgeBg = new Graphics();
+        badge.addChild(badgeBg, label);
         root.addChild(body, badge);
         root.position.set(view.spot.cx, view.spot.cy);
         root.zIndex = view.spot.cy; // nearer stacks draw over farther ones
         this.chipLayer.addChild(root);
-        stack = { root, body, badge, label, amount: 0 };
+        stack = { root, body, badge, badgeBg, label, amount: 0 };
         this.stacks.set(key, stack);
       }
       if (stack.amount === amount) continue;
@@ -309,7 +360,14 @@ export class Table extends Container {
   resolveChips(winning: Set<string>) {
     for (const [key, stack] of this.stacks) {
       if (winning.has(key)) {
-        gsap.to(stack.root.scale, { x: stack.root.scale.x * 1.2, y: stack.root.scale.y * 1.2, duration: 0.35, yoyo: true, repeat: 3, ease: 'sine.inOut' });
+        gsap.to(stack.root.scale, {
+          x: stack.root.scale.x * 1.2,
+          y: stack.root.scale.y * 1.2,
+          duration: 0.35,
+          yoyo: true,
+          repeat: 3,
+          ease: 'sine.inOut',
+        });
       } else {
         gsap.to(stack.root, { alpha: 0, y: stack.root.y - 26, duration: 0.45, delay: 0.25 + Math.random() * 0.2, ease: 'power2.in' });
       }
@@ -326,15 +384,23 @@ export class Table extends Container {
     plate.position.set(spot.cx, spot.cy);
     const shard = new FillGradient({
       end: { x: 0.2, y: 1 },
-      colorStops: [{ offset: 0, color: 0xe9fffc }, { offset: 0.45, color: PALETTE.shard }, { offset: 1, color: 0x7a5cff }],
+      colorStops: [
+        { offset: 0, color: 0xe9fffc },
+        { offset: 0.45, color: PALETTE.shard },
+        { offset: 1, color: 0x7a5cff },
+      ],
     });
     const g = new Graphics();
     g.regularPoly(0, 0, s, 6, 0).fill({ color: PALETTE.shard, alpha: 0.25 });
-    g.regularPoly(0, 0, s * 0.82, 6, 0).fill(shard).stroke({ width: 1.5, color: 0xffffff, alpha: 0.95 });
+    g.regularPoly(0, 0, s * 0.82, 6, 0)
+      .fill(shard)
+      .stroke({ width: 1.5, color: 0xffffff, alpha: 0.95 });
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI;
       const k = s * 0.82 * 0.866;
-      g.moveTo(Math.cos(a) * k, Math.sin(a) * k).lineTo(-Math.cos(a) * k, -Math.sin(a) * k).stroke({ width: 1, color: 0xffffff, alpha: 0.35 });
+      g.moveTo(Math.cos(a) * k, Math.sin(a) * k)
+        .lineTo(-Math.cos(a) * k, -Math.sin(a) * k)
+        .stroke({ width: 1, color: 0xffffff, alpha: 0.35 });
     }
     const label = new BitmapText({ text: `${strike.mult}×`, style: { fontFamily: BITMAP_FONT, fontSize: s * 0.5 } });
     label.tint = 0x1b0f33;
@@ -403,7 +469,7 @@ export class Table extends Container {
       if (!view) return;
       const main = i === 0;
       const ring = new Graphics()
-        .poly(flat(inset(view.spot.quad as Quad, 1)))
+        .poly(flat(inset(view.spot.quad, 1)))
         .fill({ color: PALETTE.champagne, alpha: main ? 0.38 : 0.16 })
         .stroke({ width: main ? 3 : 1.8, color: PALETTE.champagne, alpha: 1, join: 'round' });
       this.resultLayer.addChild(ring);
@@ -415,5 +481,7 @@ export class Table extends Container {
     if (plate) gsap.to(plate.scale, { x: 1.35, y: 1.35, duration: 0.5, ease: 'back.out(2)', yoyo: true, repeat: 1 });
   }
 
-  get currentLayout() { return this.layout; }
+  get currentLayout() {
+    return this.layout;
+  }
 }

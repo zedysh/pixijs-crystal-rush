@@ -12,5 +12,6 @@ export async function loadCoin(renderer: Renderer): Promise<Spine> {
   Assets.add({ alias: 'coinSkeleton', src: `${import.meta.env.BASE_URL}spine/coin-pro.skel` });
   Assets.add({ alias: 'coinAtlas', src: `${import.meta.env.BASE_URL}spine/coin.atlas` });
   await Assets.load(['coinSkeleton', 'coinAtlas']);
-  return Spine.from({ skeleton: 'coinSkeleton', atlas: 'coinAtlas', scale: 1 });
+  // `Spine.from` is deprecated in the 4.3 runtime; the constructor takes the same options.
+  return new Spine({ skeleton: 'coinSkeleton', atlas: 'coinAtlas', scale: 1 });
 }

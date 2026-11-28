@@ -3,30 +3,37 @@
 // take the half-size set, which is less than half the download and a quarter of the GPU memory.
 // Only the URLs live in this module; an image is fetched when its loader is called.
 import { Assets, Rectangle, Texture } from 'pixi.js';
-import { CHIP_VALUES, THEME, type ChipValue } from '../constants';
-import crystalBase from '../../assets/wheel/base.webp';
-import crystalBaseSm from '../../assets/wheel/base-sm.webp';
-import crystalRotor from '../../assets/wheel/rotor.webp';
-import crystalRotorSm from '../../assets/wheel/rotor-sm.webp';
-import crystalTurret from '../../assets/wheel/turret.webp';
-import crystalTurretSm from '../../assets/wheel/turret-sm.webp';
-import classicBase from '../../assets/classic/base.webp';
-import classicBaseSm from '../../assets/classic/base-sm.webp';
-import classicRotor from '../../assets/classic/rotor.webp';
-import classicRotorSm from '../../assets/classic/rotor-sm.webp';
-import classicTurret from '../../assets/classic/turret.webp';
-import classicTurretSm from '../../assets/classic/turret-sm.webp';
-import tableLand from '../../assets/classic/table-land.webp';
-import tableLandSm from '../../assets/classic/table-land-sm.webp';
-import tablePort from '../../assets/classic/table-port.webp';
-import tablePortSm from '../../assets/classic/table-port-sm.webp';
-import floorUrl from '../../assets/classic/floor.webp';
-import floorSmUrl from '../../assets/classic/floor-sm.webp';
-import chipsUrl from '../../assets/classic/chips.webp';
-import classic from '../../assets/classic/layout.json';
+import { CHIP_VALUES, type ChipValue } from '../engine/rules';
+import { THEME } from './theme';
+import crystalBase from '../assets/wheel/base.webp';
+import crystalBaseSm from '../assets/wheel/base-sm.webp';
+import crystalRotor from '../assets/wheel/rotor.webp';
+import crystalRotorSm from '../assets/wheel/rotor-sm.webp';
+import crystalTurret from '../assets/wheel/turret.webp';
+import crystalTurretSm from '../assets/wheel/turret-sm.webp';
+import classicBase from '../assets/classic/base.webp';
+import classicBaseSm from '../assets/classic/base-sm.webp';
+import classicRotor from '../assets/classic/rotor.webp';
+import classicRotorSm from '../assets/classic/rotor-sm.webp';
+import classicTurret from '../assets/classic/turret.webp';
+import classicTurretSm from '../assets/classic/turret-sm.webp';
+import tableLand from '../assets/classic/table-land.webp';
+import tableLandSm from '../assets/classic/table-land-sm.webp';
+import tablePort from '../assets/classic/table-port.webp';
+import tablePortSm from '../assets/classic/table-port-sm.webp';
+import floorUrl from '../assets/classic/floor.webp';
+import floorSmUrl from '../assets/classic/floor-sm.webp';
+import chipsUrl from '../assets/classic/chips.webp';
+import classic from '../assets/classic/layout.json';
 
 /** Framing of a render: full-size pixel dimensions, where the wheel axis sits, and scale. */
-export interface RenderMeta { w: number; h: number; ax: number; ay: number; pxPerUnit: number }
+export interface RenderMeta {
+  w: number;
+  h: number;
+  ax: number;
+  ay: number;
+  pxPerUnit: number;
+}
 
 export interface WheelArt {
   base: RenderMeta;
@@ -73,19 +80,27 @@ export const TABLE_ART: { landscape: TableArt; portrait: TableArt } | null = isC
   ? { landscape: classic.land, portrait: classic.port }
   : null;
 
-export interface WheelTextures { base: Texture; rotor: Texture; turret: Texture }
+export interface WheelTextures {
+  base: Texture;
+  rotor: Texture;
+  turret: Texture;
+}
 
 export async function loadWheelTextures(small: boolean): Promise<WheelTextures> {
   const urls = isClassic
-    ? (small ? [classicBaseSm, classicRotorSm, classicTurretSm] : [classicBase, classicRotor, classicTurret])
-    : (small ? [crystalBaseSm, crystalRotorSm, crystalTurretSm] : [crystalBase, crystalRotor, crystalTurret]);
+    ? small
+      ? [classicBaseSm, classicRotorSm, classicTurretSm]
+      : [classicBase, classicRotor, classicTurret]
+    : small
+      ? [crystalBaseSm, crystalRotorSm, crystalTurretSm]
+      : [crystalBase, crystalRotor, crystalTurret];
   // Mipmaps: the rotor turns while drawn smaller than its pixels, and thin frets shimmer without them.
   const res: Record<string, Texture> = await Assets.load(urls.map((src) => ({ src, data: { autoGenerateMipmaps: true } })));
   return { base: res[urls[0]], rotor: res[urls[1]], turret: res[urls[2]] };
 }
 
 export const loadTableTexture = (orientation: 'landscape' | 'portrait', small: boolean) =>
-  Assets.load<Texture>(orientation === 'landscape' ? (small ? tableLandSm : tableLand) : (small ? tablePortSm : tablePort));
+  Assets.load<Texture>(orientation === 'landscape' ? (small ? tableLandSm : tableLand) : small ? tablePortSm : tablePort);
 
 /** The rendered chip strip, for the DOM tray as well. Null for the crystal look, which draws its chips. */
 export const CHIP_STRIP_URL: string | null = isClassic ? chipsUrl : null;

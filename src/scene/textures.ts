@@ -1,7 +1,9 @@
 // Textures generated at runtime from vector art: chips and one particle atlas.
 // Generated once per renderer, so the whole game ships with zero image files besides Spine.
 import { BitmapFont, Container, Graphics, Rectangle, Text, Texture, type Renderer } from 'pixi.js';
-import { CHIP_COLORS, CHIP_VALUES, type ChipValue } from '../constants';
+import { CHIP_COLORS } from './theme';
+import { CHIP_VALUES, type ChipValue } from '../engine/rules';
+import { type Cents, formatChip } from '../engine/money';
 
 export const FONT_DISPLAY = 'Unbounded';
 export const FONT_UI = 'Hanken Grotesk';
@@ -15,7 +17,9 @@ export interface GameTextures {
 const CHIP_SIZE = 96;
 
 const shade = (color: number, k: number) => {
-  const r = Math.round(((color >> 16) & 255) * k), g = Math.round(((color >> 8) & 255) * k), b = Math.round((color & 255) * k);
+  const r = Math.round(((color >> 16) & 255) * k),
+    g = Math.round(((color >> 8) & 255) * k),
+    b = Math.round((color & 255) * k);
   return (Math.min(255, r) << 16) | (Math.min(255, g) << 8) | Math.min(255, b);
 };
 
@@ -42,16 +46,18 @@ function chipArt(value: ChipValue): Container {
     g.circle(R + Math.cos(a) * R * 0.635, R + Math.sin(a) * R * 0.635, 1.7).fill({ color: c.edge, alpha: 0.9 });
   }
   // inlay
-  g.circle(R, R, R * 0.56).fill(shade(c.face, 1.08)).stroke({ width: 2, color: c.edge, alpha: 0.95 });
+  g.circle(R, R, R * 0.56)
+    .fill(shade(c.face, 1.08))
+    .stroke({ width: 2, color: c.edge, alpha: 0.95 });
   // bevel: light from the upper left, shadow on the lower right
   g.arc(R, R, R - 4.5, Math.PI * 1.05, Math.PI * 1.6).stroke({ width: 3, color: 0xffffff, alpha: 0.38, cap: 'round' });
   g.arc(R, R, R - 4.5, Math.PI * 0.05, Math.PI * 0.6).stroke({ width: 3, color: 0x000000, alpha: 0.22, cap: 'round' });
   g.circle(R, R, R - 1).stroke({ width: 1.5, color: 0x000000, alpha: 0.35, alignment: 1 });
   root.addChild(g);
-  const label = value < 1 ? '½' : String(value);
+  const label = formatChip(value);
   const t = new Text({
     text: label,
-    style: { fontFamily: FONT_DISPLAY, fontWeight: '800', fontSize: value >= 100 ? 23 : 28, fill: c.text },
+    style: { fontFamily: FONT_DISPLAY, fontWeight: '800', fontSize: label.length >= 3 ? 23 : 28, fill: c.text },
   });
   t.anchor.set(0.5);
   t.position.set(R, R + 1);
@@ -94,13 +100,9 @@ export function installBitmapFont() {
   });
 }
 
-export const chipFor = (amount: number): ChipValue => {
+/** The largest chip that fits into an amount: the face a stack of that size shows. */
+export const chipFor = (amount: Cents): ChipValue => {
   let pick: ChipValue = CHIP_VALUES[0];
   for (const v of CHIP_VALUES) if (amount >= v) pick = v;
   return pick;
-};
-
-export const formatShort = (v: number): string => {
-  if (v >= 1000) return `${Math.round(v / 100) / 10}K`;
-  return Number.isInteger(v) ? String(v) : v.toFixed(1).replace(/\.0$/, '');
 };
