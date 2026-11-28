@@ -5,6 +5,7 @@
  */
 import type { ChipValue } from '../engine/rules';
 
+/** Named colours shared by effects and text, independent of the look. */
 export const PALETTE = {
   geode: 0x170e2b,
   felt: 0x2a1847,
@@ -39,6 +40,7 @@ const CLASSIC_CHIPS: ChipColors = {
   2500: { face: 0x1f8a3c, edge: 0xf2f2f2, text: 0xffffff },
   10000: { face: 0x17171a, edge: 0xf2f2f2, text: 0xffffff },
 };
+/** Face, edge and text colour per chip denomination (cents), for the drawn chips and the tray. */
 export const CHIP_COLORS: ChipColors = themeName === 'classic' ? CLASSIC_CHIPS : CRYSTAL_CHIPS;
 
 // ---------- themes ----------
@@ -104,4 +106,5 @@ const CLASSIC: Theme = {
   gem: [0xeafffc, 0x8af5e8, 0x2a9d8f],
 };
 
+/** The look in use for this page load. */
 export const THEME: Theme = themeName === 'classic' ? CLASSIC : CRYSTAL;

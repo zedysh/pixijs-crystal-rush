@@ -379,4 +379,5 @@ class Sfx {
   }
 }
 
+/** The game's one sound engine. Safe to call before the first tap: sounds are skipped until audio is unlocked. */
 export const sfx = new Sfx();

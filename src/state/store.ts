@@ -13,8 +13,10 @@ import type { Cents } from '../engine/money';
 import type { HistoryEntry, SettledBet, Strike } from '../engine/protocol';
 import { entriesOf, totalOf } from '../engine/round';
 
+/** Where the round is. Set by the controller as it presents each server message. */
 export type Phase = 'connecting' | 'betting' | 'closed' | 'striking' | 'spinning' | 'result' | 'payout';
 
+/** The whole slice. Money is whole cents. */
 export interface GameState {
   phase: Phase;
   connection: 'connecting' | 'online' | 'offline';
@@ -49,6 +51,7 @@ const readPref = <T>(key: string, fallback: T): T => {
     return fallback;
   }
 };
+/** Save a setting to `localStorage`. Failing (private mode) is fine: settings are a convenience. */
 export const writePref = (key: string, value: unknown) => {
   try {
     localStorage.setItem(`crystal-rush:${key}`, JSON.stringify(value));
@@ -217,10 +220,13 @@ const game = createSlice({
   },
 });
 
+/** Action creators for the game slice. */
 export const actions = game.actions;
 /** The slice reducer on its own, for tests. */
 export const reducer = game.reducer;
+/** The app's single store. */
 export const store = configureStore({ reducer: { game: game.reducer } });
 export type RootState = ReturnType<typeof store.getState>;
 export type AppDispatch = typeof store.dispatch;
+/** Select the game slice. */
 export const selectGame = (s: RootState) => s.game;

@@ -2,6 +2,7 @@
 // Web Worker for the static demo. The game code never knows which one it is talking to.
 import { type ClientMessage, type ServerMessage, parseServerMessage } from '../engine/protocol';
 
+/** A connection to the round server. The game sends and receives typed messages and never sees the carrier. */
 export interface Transport {
   readonly kind: 'websocket' | 'worker';
   send(msg: ClientMessage): void;
@@ -28,9 +29,11 @@ class WorkerTransport implements Transport {
     this.worker.onmessage = (e: MessageEvent<string>) => deliver(e.data, h);
     h.onStatus('online');
   }
+  /** Post a message to the worker. It is always "connected", so nothing is ever queued. */
   send(msg: ClientMessage) {
     this.worker.postMessage(JSON.stringify(msg));
   }
+  /** Stop the worker. */
   close() {
     this.worker.terminate();
   }
@@ -67,11 +70,13 @@ class SocketTransport implements Transport {
       setTimeout(() => !this.closed && this.open(), wait);
     };
   }
+  /** Send now, or queue until the socket is open again. */
   send(msg: ClientMessage) {
     const raw = JSON.stringify(msg);
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(raw);
     else this.queue.push(raw);
   }
+  /** Close for good: no reconnect is attempted after this. */
   close() {
     this.closed = true;
     this.socket.close();

@@ -29,6 +29,10 @@ interface Stack {
 
 const MAX_LAYERS = 5;
 
+/**
+ * The betting table: the cloth (a render or drawn), one hit area per bet spot, chip stacks, multiplier plates and the result marker.
+ * It is rebuilt from a `Layout` on every resize; amounts are whole cents.
+ */
 export class Table extends Container {
   // Rail, felt, printed layout and labels never change between resizes, so they are flattened
   // into one texture: one quad per frame instead of hundreds of shapes and a dozen texts.
@@ -69,6 +73,7 @@ export class Table extends Container {
     this.art[orientation] = texture;
   }
 
+  /** Rebuild everything for a new layout, then restore the current bets and strikes on top. */
   build(layout: Layout, bets: Bets, strikes: Strike[]) {
     this.layout = layout;
     for (const layer of [this.labels, this.hitLayer, this.coverLayer, this.chipLayer, this.plateLayer, this.resultLayer]) {
@@ -261,6 +266,7 @@ export class Table extends Container {
     }
   }
 
+  /** Open or close the table for betting. A closed table ignores taps and drops its hover highlights. */
   setInteractive(on: boolean) {
     this.betsOpen = on;
     if (!on) for (const v of this.views.values()) gsap.to(v.hover, { alpha: 0, duration: 0.15, overwrite: true });
@@ -440,6 +446,7 @@ export class Table extends Container {
     }
   }
 
+  /** Remove the last round's multiplier plates and result marker. */
   clearRound() {
     for (const layer of [this.plateLayer, this.resultLayer]) {
       layer.children.forEach((c) => gsap.killTweensOf(c));

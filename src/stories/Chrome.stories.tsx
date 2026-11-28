@@ -83,7 +83,8 @@ export const Results: StoryObj<typeof History> = {
     entries: [17, 0, 32, 5, 26, 11, 36, 8, 1, 22, 13, 4].map((n, i) => ({
       roundId: 1042 - i,
       number: n,
-      mult: i === 0 ? 250 : i === 4 ? 50 : undefined,
+      ...(i === 0 && { mult: 250 }),
+      ...(i === 4 && { mult: 50 }),
     })),
   },
 };

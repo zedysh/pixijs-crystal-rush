@@ -15,13 +15,16 @@ export const WHEEL_ORDER = [
 /** Pockets on the wheel: 0 to 36. */
 export const POCKETS = WHEEL_ORDER.length;
 
+/** The eighteen red numbers on a roulette layout. Zero is green; the rest are black. */
 export const RED_NUMBERS: ReadonlySet<number> = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 
+/** A pocket's colour. */
 export type NumberColor = 'red' | 'black' | 'green';
 export const colorOf = (n: number): NumberColor => (n === 0 ? 'green' : RED_NUMBERS.has(n) ? 'red' : 'black');
 
 // ---------- bets ----------
 
+/** Every outside bet: the six even-money bets, three dozens (`d1`–`d3`) and three columns (`c1`–`c3`). */
 export const OUTSIDE_BETS = ['red', 'black', 'odd', 'even', 'low', 'high', 'd1', 'd2', 'd3', 'c1', 'c2', 'c3'] as const;
 export type OutsideBet = (typeof OUTSIDE_BETS)[number];
 /** A bet spot: `n:17` is a straight-up on 17, the rest are outside bets. */
@@ -29,6 +32,7 @@ export type BetKey = `n:${number}` | OutsideBet;
 /** What a player has on the table: cents per spot. A spot with nothing on it is absent. */
 export type Bets = Partial<Record<BetKey, Cents>>;
 
+/** True for a straight-up key (`n:17`). */
 export const isStraight = (key: BetKey): key is `n:${number}` => key.startsWith('n:');
 
 /** The number a straight-up key points at, or null when the key is not a valid pocket. */

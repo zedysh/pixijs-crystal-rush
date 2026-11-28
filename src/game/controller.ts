@@ -1,13 +1,14 @@
 // Glue between the round server, the Redux store and the Pixi scene.
 // Server messages are queued so a presentation step never starts before the last one ends.
 import { type BetKey, CHIP_VALUES, type ChipValue } from '../engine/rules';
-import type { ServerMessage } from '../engine/protocol';
+import type { ClientMessage, HistoryEntry, ServerMessage } from '../engine/protocol';
 import { type Transport, createTransport } from '../net/transport';
 import { actions, store } from '../state/store';
 import { sfx } from './audio';
 import { celebrates } from './winTier';
 import type { GameScene } from '../scene/GameScene';
 
+/** See the file header. */
 export class GameController {
   private transport: Transport | null = null;
   private scene: GameScene | null = null;
@@ -19,6 +20,7 @@ export class GameController {
   private unsubscribe: (() => void) | null = null;
   private lastTick = -1;
 
+  /** Connect a built scene: show the current bets and keep bets, quality and sound in step with the store from now on. */
   attach(scene: GameScene) {
     this.scene = scene;
     let prevBets = store.getState().game.bets;
@@ -44,21 +46,23 @@ export class GameController {
     });
   }
 
+  /** Open the transport and start the countdown timer. `?bet=6` asks for a six-second betting window. */
   start() {
     const params = new URLSearchParams(location.search);
     const betSec = Number(params.get('bet'));
-    const betMs = betSec >= 3 && betSec <= 30 ? betSec * 1000 : undefined;
+    const hello: ClientMessage = betSec >= 3 && betSec <= 30 ? { type: 'HELLO', betMs: betSec * 1000 } : { type: 'HELLO' };
     this.transport = createTransport(
       {
         onMessage: (m) => this.onMessage(m),
-        onStatus: (status) => store.dispatch(actions.connection({ status, transport: this.transport?.kind })),
+        onStatus: (status) => store.dispatch(actions.connection({ status, transport: this.transport?.kind ?? null })),
       },
-      { type: 'HELLO', betMs },
+      hello,
     );
     store.dispatch(actions.connection({ status: 'online', transport: this.transport.kind }));
     this.tickTimer = setInterval(() => this.tick(), 100);
   }
 
+  /** Close the transport and release timers and subscriptions. */
   stop() {
     this.transport?.close();
     this.unsubscribe?.();
@@ -67,6 +71,7 @@ export class GameController {
 
   // ---------- player actions ----------
 
+  /** The player tapped a spot: place the selected chip if the store accepts it, with its sound and flight. */
   placeChip(key: BetKey) {
     const before = store.getState().game.bets[key] ?? 0;
     store.dispatch(actions.placeChip({ key }));
@@ -77,22 +82,27 @@ export class GameController {
     }
   }
 
+  /** Take back the last chip. */
   undo() {
     store.dispatch(actions.undo());
     sfx.play('undo');
   }
+  /** Remove every chip from the table. */
   clear() {
     store.dispatch(actions.clear());
     sfx.play('sweep');
   }
+  /** Place the last round's bets again. */
   repeat() {
     store.dispatch(actions.repeat());
     sfx.play('stack');
   }
+  /** Double every spot, where its limit and the balance allow. */
   double() {
     store.dispatch(actions.double());
     sfx.play('stack');
   }
+  /** Choose the chip that the next tap places (a denomination in cents). */
   selectChip(v: ChipValue) {
     if (CHIP_VALUES.includes(v)) store.dispatch(actions.selectChip(v));
   }
@@ -186,19 +196,20 @@ export class GameController {
         this.enqueue(() => {
           const g = store.getState().game;
           const mult = g.strikes.find((s) => s.number === m.number)?.mult;
+          const entry: HistoryEntry = { roundId: m.roundId, number: m.number };
+          if (mult !== undefined) entry.mult = mult;
           store.dispatch(
             actions.settled({
               balance: m.balance,
               payout: m.payout,
               stake: m.stake,
               wins: m.wins,
-              entry: { roundId: m.roundId, number: m.number, mult },
+              entry,
             }),
           );
           const winning = new Set(m.wins.map((w) => w.key));
           // A return at or below the stake gets no banner and no fanfare (see winTier.ts).
           const celebrate = celebrates(m.payout, m.stake) ? m.payout : 0;
-          if (m.payout > 0 && !celebrate) sfx.play('lose');
           // Not awaited: a long count-up must never eat into the next betting window.
           void this.scene?.payout(celebrate, m.stake, winning, m.number);
         });
@@ -207,4 +218,5 @@ export class GameController {
   }
 }
 
+/** The game's single controller. `App.tsx` attaches the scene and starts it. */
 export const controller = new GameController();

@@ -35,6 +35,7 @@ export interface RenderMeta {
   pxPerUnit: number;
 }
 
+/** Where each wheel render sits and how big it is: size in px, anchor as a fraction, and px per design unit. */
 export interface WheelArt {
   base: RenderMeta;
   turret: RenderMeta;
@@ -59,6 +60,7 @@ export interface TableArt {
 
 const isClassic = THEME.name === 'classic';
 
+/** Metadata for the wheel renders of the look in use. */
 export const WHEEL_ART: WheelArt = isClassic
   ? { ...classic.wheel, bakedNumbers: true }
   : {
@@ -80,12 +82,14 @@ export const TABLE_ART: { landscape: TableArt; portrait: TableArt } | null = isC
   ? { landscape: classic.land, portrait: classic.port }
   : null;
 
+/** The three wheel renders: static base, rotor (spun in code) and turret (drawn over the ball). */
 export interface WheelTextures {
   base: Texture;
   rotor: Texture;
   turret: Texture;
 }
 
+/** Load the wheel renders for the look in use. `small` picks the half-size set for phones and Lite mode. */
 export async function loadWheelTextures(small: boolean): Promise<WheelTextures> {
   const urls = isClassic
     ? small
@@ -99,6 +103,7 @@ export async function loadWheelTextures(small: boolean): Promise<WheelTextures> 
   return { base: res[urls[0]], rotor: res[urls[1]], turret: res[urls[2]] };
 }
 
+/** Load the rendered table for an orientation. Only the classic look has one. */
 export const loadTableTexture = (orientation: 'landscape' | 'portrait', small: boolean) =>
   Assets.load<Texture>(orientation === 'landscape' ? (small ? tableLandSm : tableLand) : small ? tablePortSm : tablePort);
 
@@ -116,4 +121,5 @@ export async function loadChipTextures(): Promise<Record<ChipValue, Texture>> {
   return chips;
 }
 
+/** Load the rendered floor. Only the classic look has one. */
 export const loadFloorTexture = (small: boolean) => Assets.load<Texture>(small ? floorSmUrl : floorUrl);

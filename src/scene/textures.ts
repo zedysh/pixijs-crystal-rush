@@ -5,10 +5,13 @@ import { CHIP_COLORS } from './theme';
 import { CHIP_VALUES, type ChipValue } from '../engine/rules';
 import { type Cents, formatChip } from '../engine/money';
 
+/** Font family names, as loaded through CSS by @fontsource. */
 export const FONT_DISPLAY = 'Unbounded';
 export const FONT_UI = 'Hanken Grotesk';
+/** Name of the glyph atlas built by `installBitmapFont`, used for every number that changes. */
 export const BITMAP_FONT = 'CrystalDigits';
 
+/** Textures generated at start-up. `chips` is keyed by denomination in cents and is replaced by renders when they load. */
 export interface GameTextures {
   chips: Record<ChipValue, Texture>;
   particles: { coin: Texture; shard: Texture; spark: Texture };
@@ -65,6 +68,7 @@ function chipArt(value: ChipValue): Container {
   return root;
 }
 
+/** Draw the vector chips and the particle atlas once and bake them to textures. */
 export function createTextures(renderer: Renderer): GameTextures {
   const chips = {} as Record<ChipValue, Texture>;
   for (const v of CHIP_VALUES) {

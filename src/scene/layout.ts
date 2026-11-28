@@ -6,18 +6,22 @@
 import type { BetKey, OutsideBet } from '../engine/rules';
 import { TABLE_ART, WHEEL_ART, type TableArt } from './art';
 
+/** A point in CSS pixels of the canvas. */
 export interface Pt {
   x: number;
   y: number;
 }
+/** An axis-aligned rectangle in CSS pixels of the canvas. */
 export interface Rect {
   x: number;
   y: number;
   w: number;
   h: number;
 }
+/** Four corners, clockwise from top left. Bet spots are quads because the table is seen in perspective. */
 export type Quad = [tl: Pt, tr: Pt, br: Pt, bl: Pt];
 
+/** Where one bet spot is on screen. */
 export interface Spot {
   quad: Quad;
   cx: number;
@@ -28,6 +32,7 @@ export interface Spot {
   rotated: boolean; // label reads bottom-to-top
 }
 
+/** Everything the scene needs to place itself for one canvas size. All values are CSS pixels. */
 export interface Layout {
   orientation: 'landscape' | 'portrait';
   perspective: boolean;
@@ -45,6 +50,7 @@ export const CHROME = { top: 56, bottomLandscape: 104, bottomPortrait: 140 };
 
 /** The wheel is drawn tilted toward the camera. Shared with Wheel.ts. */
 export const WHEEL_TILT = 0.62;
+/** Wheel proportions as multiples of the track radius `r`. */
 export const WHEEL_RIM = 1.05; // outer rim radius / r
 export const WHEEL_THICK = 0.14; // side wall height / r
 const WHEEL_HEIGHT = WHEEL_RIM * 2 * WHEEL_TILT + WHEEL_THICK; // total height / r
@@ -86,6 +92,10 @@ function artSpots(art: TableArt, img: Rect, spots: Map<BetKey, Spot>): Quad {
 }
 const boundsOf = (q: Quad): Rect => ({ x: q[0].x, y: q[0].y, w: q[1].x - q[0].x, h: q[3].y - q[0].y });
 
+/**
+ * Work out where everything goes for a canvas of `width` × `height` CSS pixels.
+ * Pure: the same size always gives the same layout, which is what the layout tests rely on.
+ */
 export function computeLayout(width: number, height: number): Layout {
   const orientation = width / height < 0.9 ? 'portrait' : 'landscape';
   const bottom = orientation === 'portrait' ? CHROME.bottomPortrait : CHROME.bottomLandscape;
@@ -235,6 +245,7 @@ export function computeLayout(width: number, height: number): Layout {
   return { orientation, perspective: false, width, height, play, wheel: wheelAt, wheelFocus, table: { quad, bounds }, spots };
 }
 
+/** Flatten points to `[x0, y0, x1, y1, …]`, the form `Graphics.poly` and `Polygon` take. */
 export const flat = (q: readonly Pt[]) => q.flatMap((p) => [p.x, p.y]);
 
 /** Shrink a quad toward its centre by `px` (approximate, fine for small insets). */

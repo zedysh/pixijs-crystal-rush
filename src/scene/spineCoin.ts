@@ -3,6 +3,7 @@
 import { Assets, type Renderer } from 'pixi.js';
 import { Spine, SpinePipe } from '@esotericsoftware/spine-pixi-v8';
 
+/** Load the Spine coin and return a ready instance. The first call fetches the runtime chunk, skeleton and atlas. */
 export async function loadCoin(renderer: Renderer): Promise<Spine> {
   // Spine registers its render pipe as a Pixi extension when the module is imported. Renderers
   // collect their pipes at creation, so one that already exists has to be given the pipe by hand.

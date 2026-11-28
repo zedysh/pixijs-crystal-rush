@@ -17,6 +17,10 @@ interface Live {
   spin: boolean;
 }
 
+/**
+ * Coins, shards and sparks. One `ParticleContainer` and one atlas, so every particle on screen is a single draw call.
+ * Particles are pooled and capped by `budget`; a burst that would exceed it is simply smaller.
+ */
 export class Particles extends Container {
   private pc: ParticleContainer<Particle>;
   private live: Live[] = [];
@@ -39,6 +43,7 @@ export class Particles extends Container {
     this.eventMode = 'none';
   }
 
+  /** Tell the container the canvas size (CSS px). Its bounds are not computed from the particles. */
   resize(w: number, h: number) {
     this.width_ = w;
     this.height_ = h;
@@ -105,6 +110,7 @@ export class Particles extends Container {
     }
   }
 
+  /** Move every live particle by `dt` seconds and return the finished ones to the pool. */
   update(dt: number) {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const l = this.live[i];
@@ -128,6 +134,10 @@ export class Particles extends Container {
   }
 }
 
+/**
+ * The strike effect: a dimmer over the table, the bolts, a full-screen flash and a flare on the crystal.
+ * All sizes are CSS pixels of the canvas.
+ */
 export class Lightning extends Container {
   private flash = new Graphics();
   private flare = new Graphics();
@@ -182,11 +192,13 @@ export class Lightning extends Container {
     gsap.to(this.flare.scale, { x: 0.9 * scale, y: 0.9 * scale, duration: seconds, ease: 'power3.in' });
   }
 
+  /** Let the gathered light on the crystal fade after the last strike. */
   release() {
     gsap.killTweensOf([this.flare, this.flare.scale]);
     gsap.to(this.flare, { alpha: 0, duration: 0.6, ease: 'power2.out' });
   }
 
+  /** Darken or restore everything under this layer, so strikes and big wins read against the table. */
   dim(on: boolean) {
     gsap.to(this.dimmer, { alpha: on ? 0.55 : 0, duration: on ? 0.3 : 0.5, ease: 'power2.out' });
   }
@@ -314,6 +326,7 @@ export class Dust extends Container {
     }
   }
 
+  /** Drift and twinkle. `dt` is seconds since the last frame. */
   update(dt: number) {
     const a = this.area;
     for (const m of this.motes) {

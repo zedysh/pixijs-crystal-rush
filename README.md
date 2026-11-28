@@ -12,79 +12,100 @@ Before every spin, 1–10 numbers are struck by lightning and charged with a 50�
 
 ## Run it
 
+Node 22.
+
 ```bash
 npm install
 npm run dev                 # game with the round server running in a Web Worker
 npm run server              # real WebSocket round server on ws://localhost:8787
 # then open http://localhost:5173/?server=ws://localhost:8787
 npm run storybook           # component library on http://localhost:6006
-npm run build               # type-check + production build (deploys as a static site)
 ```
 
+| Script | What it does |
+| --- | --- |
+| `npm run typecheck` | TypeScript, strict |
+| `npm run lint` | ESLint (typescript-eslint strict, type-aware) and a Prettier check |
+| `npm run format` | Prettier, write |
+| `npm test` | Vitest: 117 tests |
+| `npm run build` | Type-check and production build (a static site) |
+| `npm run build-storybook` | Static Storybook |
+
 URL options: `?bet=6` shortens the betting window to 6 s; `?server=ws://…` connects to a WebSocket server; `?theme=crystal` swaps the skin; `?noauto` turns the quality governor off; `?debug` exposes `window.__crystal` (scene + store).
+
+## Documentation
+
+| | |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Layers, who owns which state, one round step by step, the scene |
+| [docs/protocol.md](docs/protocol.md) | Every message between client and server, with examples |
+| [docs/math.md](docs/math.md) | Payouts, strike tables, return to player and how it is tested |
+| [docs/compliance.md](docs/compliance.md) | Which casino rules the game was designed for, where the code is, what is missing |
+| [docs/performance.md](docs/performance.md) | Budgets, measurements, how to measure |
+| [docs/adr](docs/adr) | Eight short decision records: what was chosen, what else was considered |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Conventions and how to add a bet, a message or a component |
+| [CHANGELOG.md](CHANGELOG.md) | What changed, by version |
 
 ## Architecture
 
 ```
-React (DOM chrome) ──▶ Redux Toolkit store ◀── GameController ◀──▶ Transport ◀──▶ RoundEngine
-   TopBar, StatusPill,       one source of          message queue         WebSocket       server/ws-server.ts (Node, ws)
-   ChipRack, BetControls,    truth for UI           + presentation        or Worker       src/server/worker.ts (static demo)
-   History, Notice           and scene              sequencing
-                                   │
-                                   ▼
-                       PixiJS v8 GameScene
-                       Wheel · Table · Lightning · Particles · WinBanner (Spine)
+src/engine/     the game, as pure TypeScript: no DOM, no Pixi
+  rules.ts        wheel, bets, payouts, strike tables, limits, round clock
+  round.ts        one round as pure functions: validate, draw, settle
+  math.ts         return to player, derived from the tables
+  server.ts       the round server: clock, wallets, RNG, payouts
+  protocol.ts     the JSON messages and their parsers
+  rng.ts          one interface, two generators: crypto for play, seeded for tests
+  money.ts        whole cents, and how they are shown
+  worker.ts       the server in a Web Worker, for the static demo
+server/         the same server class behind a WebSocket (Node, `ws`)
+src/net/        transport: WebSocket with reconnect, or the worker; the game cannot tell which
+src/state/      Redux Toolkit slice: settled facts, nothing per-frame
+src/game/       controller (orders each round), audio, win tiers
+src/scene/      PixiJS: wheel, table, strikes, particles, win banner, layout, theme
+src/ui/         React chrome, presentational only, so every piece renders in Storybook
+blender/        the wheel, table, floor and chip models and render scripts
 ```
 
-- **Server-authoritative.** `src/server/engine.ts` owns the clock, wallets, RNG (crypto, rejection-sampled), strikes and payouts. The client only sends bet snapshots (`PLACE_BETS`) and renders what it is told: `ROUND_OPEN → BETS_CLOSED → STRIKES → SPIN → SETTLE`. The same engine runs behind a real WebSocket server and inside a Web Worker, so the static Vercel build behaves exactly like the live one.
+- **Server-authoritative.** `src/engine/server.ts` owns the clock, wallets, RNG (crypto, rejection-sampled), strikes and payouts. The client only sends bet snapshots (`PLACE_BETS`) and renders what it is told: `ROUND_OPEN → BETS_CLOSED → STRIKES → SPIN → SETTLE`. The same class runs behind a real WebSocket server and inside a Web Worker, so the static Vercel build behaves exactly like the live one.
 - **One message queue.** `GameController` queues presentation steps so a spin never starts before the strike sequence ends, and converts server time to client time on arrival.
-- **Redux for state, Pixi for frames.** Bets, phase, balance and history live in Redux; per-frame animation never goes through it. The scene subscribes to the store and diffs bets into chip stacks.
+- **Redux for state, Pixi for frames.** Bets, phase, balance and history live in Redux; per-frame animation never goes through it. The controller pushes bet changes to the scene, which diffs them into chip stacks.
 - **Wall-clock animation.** The ball's flight is driven by `performance.now()`, so it lands on the server's number at the server's time even when frames drop.
+- **Money is whole cents** from the engine to the store; it becomes a decimal only when printed.
 
 ## What to look at
 
 | Area | Where | Notes |
 | --- | --- | --- |
-| Wheel | `src/game/scene/Wheel.ts`, `blender/` | Three Blender renders (base, rotor, turret) composited in 2D: the top-down rotor is squashed by the camera tilt and spun, the ball is simulated in polar coordinates and depth-sorted against the turret. If the renders are slow to arrive, a vector wheel starts the game and is swapped out. |
-| Table | `src/game/scene/Table.ts`, `layout.ts`, `art.ts` | The cloth is one rendered sprite per orientation (perspective on desktop, top-down on phones). Blender exports every bet spot's corners as seen by the render camera (`layout.json`), so each spot is a quad with a polygon hit area that sits on the print to the pixel. The same table can be drawn with Graphics instead: that is the fallback on very short screens and the whole crystal theme. |
+| Wheel | `src/scene/Wheel.ts`, `blender/` | Three Blender renders (base, rotor, turret) composited in 2D: the top-down rotor is squashed by the camera tilt and spun, the ball is simulated in polar coordinates and depth-sorted against the turret. If the renders are slow to arrive, a vector wheel starts the game and is swapped out. |
+| Table | `src/scene/Table.ts`, `layout.ts`, `art.ts` | The cloth is one rendered sprite per orientation (perspective on desktop, top-down on phones). Blender exports every bet spot's corners as seen by the render camera (`layout.json`), so each spot is a quad with a polygon hit area that sits on the print to the pixel. The same table can be drawn with Graphics instead: that is the fallback on very short screens and the whole crystal theme. |
 | Art pipeline | `blender/classic_build.py`, `classic_render.py`, `scripts/process-classic-renders.py` | One script builds the scene, one renders the passes and the spot layout, one crops, compresses and writes the metadata the game reads. Re-skinning the game is a re-render, not a rewrite. |
-| Strikes | `src/game/scene/Effects.ts` | The crystal on the wheel gathers light, then throws midpoint-displacement lightning at each number. Every bolt is two additive `MeshRope`s cut from one small gradient strip (a wide tinted glow and a thin white core), so the edges are soft and the ends taper; a faint leader flickers first. Shards and sparks come from a pooled `ParticleContainer` (one atlas, one draw call), and in HD a second one drifts dust through the lamp light. |
+| Strikes | `src/scene/Effects.ts` | The crystal on the wheel gathers light, then throws midpoint-displacement lightning at each number. Every bolt is two additive `MeshRope`s cut from one small gradient strip (a wide tinted glow and a thin white core), so the edges are soft and the ends taper; a faint leader flickers first. Shards and sparks come from a pooled `ParticleContainer` (one atlas, one draw call), and in HD a second one drifts dust through the lamp light. |
 | Plates | `Table.addPlate` | Hexagon crystals with `FillGradient`, `BitmapText` multipliers, `GlowFilter` in HD mode; struck bets tuck into the cell corner. |
-| Win | `src/game/scene/WinBanner.ts` | Spine coin (official `spine-pixi-v8` runtime) and a count-up that escalates: a big win starts as "Big win" and is renamed "Mega" and "Epic" as the counter passes each threshold, each step with its own coin shower, shake and fanfare while the room dims. Winning number with colour and parity, tap to skip. |
+| Win | `src/scene/WinBanner.ts` | Spine coin (official `spine-pixi-v8` runtime) and a count-up that escalates: a big win starts as "Big win" and is renamed "Mega" and "Epic" as the counter passes each threshold, each step with its own coin shower, shake and fanfare while the room dims. Winning number with colour and parity, tap to skip. |
 | Chips | `blender/chips.py`, `art.ts` | The five chips are one rendered strip (32 KB). The same image is cut into Pixi textures for the stacks and used as a CSS sprite for the tray, so the chip you pick is the chip that lands. If it fails to load, the vector chips stay. |
 | Audio | `src/game/audio.ts` | Chip sounds from one audio sprite, everything else synthesised with Web Audio, both through a generated-impulse reverb. A quiet pad opens up while the crystal strikes. |
-| Themes | `THEME` in `constants.ts` | Classic (mahogany, green felt, copper) is the default. `?theme=crystal` reskins every material from one token object and draws the table in code, with its own wheel renders. |
+| Themes | `THEME` in `src/scene/theme.ts` | Classic (mahogany, green felt, copper) is the default. `?theme=crystal` reskins every material from one token object and draws the table in code, with its own wheel renders. |
 | Stories | `src/stories/` | Every chrome component, plus a live PixiJS wheel story you can spin from Controls. |
 
 ![Wheel styleframe rendered in Blender](docs/classic-wheel-styleframe.webp)
 
+## Tests
+
+`npm test` runs 117 tests in under ten seconds, all in Node:
+
+- **Rules:** every bet covers the numbers it should, the wheel is a valid European wheel, the tables are well formed.
+- **Round:** bet validation at and over every limit, settling for struck and unstruck wins, zero, mixed tables; draws are distinct, sorted, reproducible and uniform (chi-square).
+- **Return to player:** exact from the tables, and by a 250,000-round seeded simulation through the real settle code.
+- **Server:** a whole round on a fake clock, in order; stake taken at close; late, stale and oversized bets refused; two players, one result; late joiners; reproducible from a seed.
+- **Protocol:** malformed and unknown messages are dropped at both ends.
+- **Store:** chip placement against every limit, undo, clear, double, repeat, the phases of a round.
+- **Layout:** all 49 bet spots on screen on nine screen sizes.
+- **Frame-rate governor:** warm-up, short dips, the three-second rule.
+
 ## Performance
 
-Measured on the production build. "Critical" means what has to arrive before the first frame.
-
-| | Before | After |
-| --- | --- | --- |
-| Critical JS + CSS (gzip) | 349 KB | 286 KB |
-| Font files shipped | 36 | 8 (Latin subsets, 4 weights) |
-| Spine atlas | 144 KB PNG, on the critical path | 37 KB WebP, loaded when idle |
-| Scene art (wheel, table, floor) | drawn at runtime | WebP in two sizes: about 330 KB on a phone, 390 KB on a 1x desktop, 640 KB on a 2x desktop, fetched in parallel with the fonts |
-
-**Load**
-- The HTML itself paints a splash before any script runs; it fades when the scene is ready.
-- First frame needs the engine, the UI, four font files and the scene renders. The renders get 3.5 s; after that the game starts on the drawn table and vector wheel and swaps the renders in when they land. The Spine runtime (57 KB gzip) with its coin, the HD glow shader and the sound sprite all load after the first frame; the game is playable without any of them.
-- Each render ships at full and half size. The scene picks by device pixels on screen, so a phone never downloads desktop textures. Wheel textures carry mipmaps, so the turning rotor does not shimmer.
-- Spine registers its render pipe on import, so loading it late means installing that pipe on the live renderer by hand (`spineCoin.ts`).
-- PixiJS runs with `skipExtensionImports`: only events and filters are registered. Its WebGPU and Canvas back ends stay in async chunks that are never fetched; the WebGL one is `modulepreload`ed.
-- UI libraries and GSAP sit in their own long-lived chunks; every asset is content-hashed and served `immutable`.
-- Phones and Lite mode take half-size wheel textures: under half the bytes, a quarter of the GPU memory.
-
-**Frames**
-- Static layers are flattened with `cacheAsTexture`: the room, the table (rail, felt, print, 13 labels) and the rotor numbers. A frame is a handful of quads plus live chips, plates and particles.
-- Counters and numbers are `BitmapText` from one pre-built glyph atlas; particles are pooled, capped and share one texture source.
-- Non-interactive layers set `eventMode = 'none'`; bet spots are bare containers with polygon hit areas.
-- Device pixel ratio is capped at 2. Lite mode drops to 1, turns MSAA and the glow filter off and cuts the particle budget.
-- A governor watches the frame rate: three seconds under 42 fps switches to Lite once and says so. `?noauto` disables it.
-- The ticker stops in hidden tabs; the opaque canvas avoids alpha compositing with the page.
+Production build, headless Chrome at 1440 × 900: **297 KB** of JS and CSS (gzip) and **428 KB** of images and fonts before the first frame; Spine and the sounds load after it. Frame rate on real phones has not been measured yet. Budgets, method and the full list of what keeps it fast are in [docs/performance.md](docs/performance.md).
 
 ## Game feel and player safety
 
@@ -96,7 +117,14 @@ Measured on the production build. "Critical" means what has to arrive before the
 
 ## Rules and maths
 
-European single-zero wheel. Payouts: struck straight-up = multiplier:1, unstruck straight-up 29:1, dozens and columns 2:1, even-money bets 1:1. Strike counts and multipliers come from weighted tables in `src/game/constants.ts`. The weights are illustrative and not tuned to a target RTP; a production version would derive them from a simulated PAR sheet.
+European single-zero wheel. A struck straight-up pays its multiplier (50 to 500) to 1, an unstruck one 29 to 1, dozens and columns 2 to 1, even-money bets 1 to 1.
+
+| Bet | Return to player |
+| --- | --- |
+| Any outside bet | 97.30% |
+| Straight-up | 97.08% |
+
+Both figures are derived from the tables in `src/engine/rules.ts` and guarded by tests. The derivation is in [docs/math.md](docs/math.md). The model is illustrative, not certified.
 
 ## Assets and licences
 
@@ -109,7 +137,9 @@ European single-zero wheel. Payouts: struck straight-up = multiplier:1, unstruck
 ## Next steps
 
 - Spine character rigged from original art (win dealer, idle loop).
-- Vitest for `engine.ts` payouts and a Monte-Carlo RTP simulation.
+- One workspace with Go!Boost Reels and the shared modules as packages (see [ADR 7](docs/adr/0007-two-repos-shared-modules.md)).
+- Frame rate and memory measured on real phones.
+- A player session, so a reconnect returns the round in progress.
 - Playwright visual tests per game state (Storybook stories as fixtures).
 - Racetrack and neighbour bets, splits and corners, bet history panel.
 - KTX2/Basis textures for the renders on low-memory phones.

@@ -7,8 +7,10 @@ import type { Cents } from '../engine/money';
 /** Thresholds, as a multiple of the total stake. */
 export const WIN_TIERS = { big: 15, mega: 40, epic: 100 } as const;
 
+/** How big a win is, from an ordinary win up. */
 export type Tier = 'win' | 'big' | 'mega' | 'epic';
 
+/** The tier of a win of `amount` on a round that cost `stake` (both cents). */
 export function tierFor(amount: Cents, stake: Cents): Tier {
   const x = stake > 0 ? amount / stake : 0;
   return x >= WIN_TIERS.epic ? 'epic' : x >= WIN_TIERS.mega ? 'mega' : x >= WIN_TIERS.big ? 'big' : 'win';

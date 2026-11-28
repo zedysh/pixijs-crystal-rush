@@ -23,6 +23,7 @@ interface Player {
   locked: Bets;
 }
 
+/** Everything that makes a server deterministic in tests is injectable here. */
 export interface ServerOptions {
   /** Length of the betting window in ms. */
   betMs?: number;
@@ -37,6 +38,7 @@ const HISTORY_KEPT = 30;
 /** Results sent in WELCOME. */
 const HISTORY_SENT = 14;
 
+/** See the file header. One instance is one table. */
 export class RoundServer {
   private readonly players = new Map<string, Player>();
   private readonly rng: Rng;
@@ -72,11 +74,13 @@ export class RoundServer {
     else if (this.phase === 'betting') send({ type: 'ROUND_OPEN', roundId: this.roundId, closesAt: this.closesAt, serverTime: this.now() });
   }
 
+  /** Remove a player. The round clock stops when the last one leaves. */
   disconnect(id: string): void {
     this.players.delete(id);
     if (this.players.size === 0) this.stop();
   }
 
+  /** Process one message from a seated player. Unknown players are ignored. */
   handle(id: string, msg: ClientMessage): void {
     const player = this.players.get(id);
     if (!player || msg.type !== 'PLACE_BETS') return; // HELLO is handled by connect()

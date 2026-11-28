@@ -29,6 +29,13 @@ const VECTOR_GEM_Y = -61; // crystal centre above the wheel axis on the vector w
 const pocketAngle = (n: number) => -Math.PI / 2 + WHEEL_ORDER.indexOf(n as (typeof WHEEL_ORDER)[number]) * STEP;
 const easeOutCubic = (t: number) => 1 - (1 - t) ** 3;
 
+/**
+ * The roulette wheel: a tilted base, a rotor that turns at a constant speed, the turret and the ball.
+ *
+ * Drawn in a design space where the ball track has a fixed radius; the scene scales the whole
+ * container to the layout. The ball is simulated in polar coordinates (angle, radius) against
+ * wall-clock time, so it reaches the server's pocket at the server's time whatever the frame rate.
+ */
 export class Wheel extends Container {
   private under = new Container(); // floor shadow and the vector base, tilted
   private disc = new Container();
@@ -381,6 +388,7 @@ export class Wheel extends Container {
     }
   }
 
+  /** Light up the marker for the strike at `index` (the order given to `setStrikes`). */
   revealMarker(index: number) {
     const items = this.markers.children;
     const w = items.at(index * 2),
@@ -389,6 +397,7 @@ export class Wheel extends Container {
     if (t) t.alpha = 1;
   }
 
+  /** Remove every strike marker, ready for the next round. */
   clearStrikes() {
     this.markers.removeChildren().forEach((c) => c.destroy({ children: true }));
   }
@@ -417,6 +426,7 @@ export class Wheel extends Container {
     this.ballRadius = REST_R;
   }
 
+  /** Put the ball back on the outer track, as before a spin. */
   resetBall() {
     this.landed = null;
     this.ballRadius = TRACK_R;
@@ -426,6 +436,7 @@ export class Wheel extends Container {
     return ((ms - this.epoch) / 1000) * ROTOR_SPEED;
   }
 
+  /** Advance rotor and ball to the current wall-clock time. Called once per frame. */
   update() {
     const now = performance.now();
     this.rotor.rotation = this.rotorAngleAt(now);

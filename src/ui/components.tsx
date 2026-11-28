@@ -4,15 +4,19 @@ import { CHIP_COLORS } from '../scene/theme';
 import { CHIP_VALUES, LIMITS, type ChipValue, colorOf } from '../engine/rules';
 import { CHIP_STRIP_URL } from '../scene/art';
 import type { Phase } from '../state/store';
+import { theoreticalRtp } from '../engine/math';
 import { formatCents, formatChip } from '../engine/money';
 import type { HistoryEntry, Strike } from '../engine/protocol';
 
 /** Cents to display text. Re-exported under the name the components use. */
 export const formatMoney = formatCents;
+/** 0.9708 → "97.08%". */
+const percent = (fraction: number) => `${(fraction * 100).toFixed(2)}%`;
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
 
 // ---------- top bar ----------
 
+/** Balance is whole cents. `roundId` 0 means no round has opened yet. */
 export interface TopBarProps {
   balance: number;
   roundId: number;
@@ -25,6 +29,7 @@ export interface TopBarProps {
   onInfo?: () => void;
 }
 
+/** Brand, connection status, balance and the sound, quality and rules buttons. */
 export function TopBar(p: TopBarProps) {
   const link =
     p.connection !== 'online'
@@ -89,6 +94,7 @@ const SpeakerOff = () => (
 
 // ---------- status ----------
 
+/** Everything the status line needs to describe the round: phase, timing, strikes revealed so far and the last result. */
 export interface StatusProps {
   phase: Phase;
   closesAt: number;
@@ -100,6 +106,7 @@ export interface StatusProps {
   totalBet: number;
 }
 
+/** Whole seconds until `closesAt` (client clock, epoch ms), re-rendering five times a second while betting is open. */
 export function useSecondsLeft(closesAt: number, active: boolean) {
   // The interval only forces a re-render; the value always comes from the clock, so a new
   // round never shows a stale second.
@@ -114,6 +121,10 @@ export function useSecondsLeft(closesAt: number, active: boolean) {
 
 const resultLabel = (n: number) => `${n} ${colorOf(n) === 'green' ? 'zero' : colorOf(n)}`;
 
+/**
+ * One line that says where the round is: the countdown, "bets closed", the strike count, the result.
+ * A return at or below the stake reads "Returned", never "You won".
+ */
 export function StatusPill(p: StatusProps) {
   const secs = useSecondsLeft(p.closesAt, p.phase === 'betting');
   const remaining = Math.max(0, p.closesAt - Date.now());
@@ -260,12 +271,13 @@ export function InfoDialog({ open, onClose }: { open: boolean; onClose: () => vo
           </tbody>
         </table>
         <p className="info-small">
-          Limits: {formatChip(LIMITS.minBet)} minimum, {formatChip(LIMITS.maxStraight)} on a number, {formatChip(LIMITS.maxOutside)} on an
-          outside bet, {formatChip(LIMITS.maxTotal)} a round. Keys 1–5 pick a chip, Z undoes. Tap the win panel to skip the count.
+          Return to player: {percent(theoreticalRtp('red'))} on outside bets, {percent(theoreticalRtp('n:0'))} on a single number.
         </p>
         <p className="info-small">
-          This is a portfolio demo that plays with credits. The multiplier odds are illustrative and not certified.
+          Limits: {formatCents(LIMITS.minBet)} minimum, {formatCents(LIMITS.maxStraight)} on a number, {formatCents(LIMITS.maxOutside)} on
+          an outside bet, {formatCents(LIMITS.maxTotal)} a round. Keys 1–5 pick a chip, Z undoes. Tap the win panel to skip the count.
         </p>
+        <p className="info-small">This is a portfolio demo that plays with credits. The maths is illustrative and not certified.</p>
         <button className="key info-close" onClick={onClose}>
           <span>Close</span>
         </button>
@@ -292,12 +304,14 @@ export function History({ entries }: { entries: HistoryEntry[] }) {
 
 // ---------- chips and controls ----------
 
+/** `selected` and the values passed to `onSelect` are chip denominations in cents. */
 export interface ChipRackProps {
   selected: ChipValue;
   onSelect: (v: ChipValue) => void;
   disabled?: boolean;
 }
 
+/** The chip tray. In the classic look each button shows its slice of the same rendered strip the table uses. */
 export function ChipRack({ selected, onSelect, disabled }: ChipRackProps) {
   return (
     <div className="chips" role="radiogroup" aria-label="Chip value">
@@ -332,6 +346,7 @@ export function ChipRack({ selected, onSelect, disabled }: ChipRackProps) {
   );
 }
 
+/** `total` is the stake on the table in cents. `canRepeat` is false until a round has been played with a stake. */
 export interface BetControlsProps {
   totalBet: number;
   canUndo: boolean;
@@ -373,6 +388,7 @@ const IconRepeat = () => (
   </svg>
 );
 
+/** A labelled money value (balance, total bet), in cents. */
 export function Plate({ label, value, className = '' }: { label: string; value: number; className?: string }) {
   return (
     <div className={`plate ${className}`} aria-live="polite">
@@ -382,6 +398,7 @@ export function Plate({ label, value, className = '' }: { label: string; value: 
   );
 }
 
+/** Undo, clear, double and repeat. Repeat takes the place of double while the table is empty. */
 export function BetControls(p: BetControlsProps) {
   const hasBets = p.totalBet > 0;
   return (
@@ -410,6 +427,7 @@ export function BetControls(p: BetControlsProps) {
   );
 }
 
+/** A short message from the game (a limit reached, a bet refused). It dismisses itself after a few seconds. */
 export function Notice({ text, onDismiss }: { text: string | null; onDismiss: () => void }) {
   useEffect(() => {
     if (!text) return;

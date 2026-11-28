@@ -23,6 +23,7 @@ export interface HistoryEntry {
   mult?: number;
 }
 
+/** Everything the server can send. `type` is the discriminant. */
 export type ServerMessage =
   /** First message after HELLO: the wallet and recent results. */
   | { type: 'WELCOME'; version: number; balance: Cents; history: HistoryEntry[]; serverTime: number }
@@ -40,6 +41,7 @@ export type ServerMessage =
   /** Payouts are in the wallet. `payout` includes returned stakes. */
   | { type: 'SETTLE'; roundId: number; number: number; payout: Cents; stake: Cents; balance: Cents; wins: SettledBet[] };
 
+/** Everything a client can send. `type` is the discriminant. */
 export type ClientMessage =
   /** Join the table. `betMs` asks for a shorter betting window (demo and tests only). */
   | { type: 'HELLO'; betMs?: number }

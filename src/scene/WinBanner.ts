@@ -13,6 +13,7 @@ const TITLES: Record<Tier, string> = { win: 'You win', big: 'Big win', mega: 'Me
 const COUNT_MS: Record<Tier, number> = { win: 1100, big: 2600, mega: 4200, epic: 5800 };
 const RANK: Record<Tier, number> = { win: 0, big: 1, mega: 2, epic: 3 };
 
+/** Callbacks for sound, so the banner itself stays silent and reusable. */
 export interface WinHooks {
   /** Fires about 24 times during the count, for the tick sound. */
   onTick?: () => void;
@@ -20,11 +21,17 @@ export interface WinHooks {
   onTier?: (tier: Tier) => void;
 }
 
+/** "Red odd", "Black even" or "Zero": how a result is read out under the amount. */
 export const describeNumber = (n: number) => (n === 0 ? 'Zero' : `${colorOf(n) === 'red' ? 'Red' : 'Black'} ${n % 2 ? 'odd' : 'even'}`);
 
+/** Banner size in design pixels; the scene scales the banner to fit the screen. */
 export const BANNER_W = 440;
 export const BANNER_H = 236;
 
+/**
+ * The win panel: Spine coin, tier title, a counting amount and the winning number.
+ * Amounts are whole cents; the tier comes from `tierFor(amount, stake)`.
+ */
 export class WinBanner extends Container {
   private backdrop = new Graphics();
   private title: Text;
@@ -162,10 +169,12 @@ export class WinBanner extends Container {
     });
   }
 
+  /** Jump the count-up to its final amount. The promise from `show` resolves as usual. */
   skip() {
     if (this.tween && this.tween.isActive()) this.tween.progress(1);
   }
 
+  /** Fade out and stop any running count. */
   hide() {
     this.tween?.kill();
     gsap.killTweensOf(this);
