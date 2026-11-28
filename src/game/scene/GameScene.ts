@@ -3,18 +3,18 @@
 // Only the Pixi features this game uses are registered (see skipExtensionImports below).
 import 'pixi.js/events';
 import 'pixi.js/filters';
-import { Application, Container, FillGradient, Graphics, Sprite, type Filter, type Renderer, type Texture } from 'pixi.js';
+import { Application, Container, FillGradient, Graphics, Rectangle, Sprite, type Filter, type Renderer, type Texture } from 'pixi.js';
 import gsap from 'gsap';
 import { type BetKey, type Bets, PALETTE, THEME, TIMING } from '../constants';
 import type { Strike } from '../protocol';
 import { sfx } from '../audio';
 import { type Layout, computeLayout } from './layout';
-import { Lightning, Particles } from './Effects';
+import { Dust, Lightning, Particles } from './Effects';
 import { Table } from './Table';
 import { Wheel } from './Wheel';
 import { BANNER_H, BANNER_W, WinBanner, type Tier } from './WinBanner';
 import { FONT_DISPLAY, FONT_UI, type GameTextures, createTextures, installBitmapFont } from './textures';
-import { TABLE_ART, WHEEL_SMALL_UNTIL, loadFloorTexture, loadTableTexture, loadWheelTextures } from './art';
+import { TABLE_ART, WHEEL_SMALL_UNTIL, loadChipTextures, loadFloorTexture, loadTableTexture, loadWheelTextures } from './art';
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -45,6 +45,7 @@ export class GameScene {
   private plates!: Container;
   private lightning = new Lightning();
   private particles!: Particles;
+  private dust!: Dust;
   private banner!: WinBanner;
   private flyLayer = new Container();
   private layout!: Layout;
@@ -96,6 +97,7 @@ export class GameScene {
     this.table.onSpotTap = (key, g) => this.cb.onSpotTap(key, g);
     this.plates = this.table.plateLayer;
     this.particles = new Particles(this.textures.particles, this.app.screen.width, this.app.screen.height);
+    this.dust = new Dust(this.textures.particles.spark);
     this.banner = new WinBanner();
 
     this.wheelHolder.addChild(this.wheel);
@@ -105,7 +107,7 @@ export class GameScene {
     this.world.addChild(this.lightning.dimmer, this.plates, this.table.chipLayer);
     this.room.addChild(this.bg);
     this.room.eventMode = 'none';
-    this.app.stage.addChild(this.room, this.world, this.flyLayer, this.lightning, this.particles, this.banner);
+    this.app.stage.addChild(this.room, this.dust, this.world, this.flyLayer, this.lightning, this.particles, this.banner);
     this.lightning.dimmer.alpha = 0;
     this.lightning.dimmer.eventMode = 'none';
     this.applyQuality(this.quality);
@@ -124,6 +126,7 @@ export class GameScene {
       const dt = Math.min(t.deltaMS / 1000, 0.1);
       this.wheel.update();
       this.particles.update(dt);
+      if (this.dust.visible) this.dust.update(dt);
       fpsAcc += t.elapsedMS; fpsFrames++;
       if (fpsAcc > 500) {
         this.fps = Math.round((fpsFrames * 1000) / fpsAcc);
@@ -168,6 +171,8 @@ export class GameScene {
       quiet(loadFloorTexture(L.orientation === 'portrait' || this.quality === 'low').then((t) => { this.floorTexture = t; })),
       quiet(this.loadTable(L)),
       quiet(loadWheelTextures(dpr * L.wheel.r <= WHEEL_SMALL_UNTIL).then((tex) => { if (!this.destroyed) this.wheel.useRenders(tex); })),
+      // rendered chips replace the drawn ones; stacks pick them up on the next table build
+      quiet(loadChipTextures().then((chips) => { Object.assign(this.textures.chips, chips); })),
     ]);
     if (this.layout && !this.destroyed) this.relayout(); // arrived after the first frame
   }
@@ -199,6 +204,7 @@ export class GameScene {
       this.app.renderer.resize(this.app.screen.width, this.app.screen.height, res);
     }
     if (!this.plates) return;
+    this.dust.visible = q === 'high';
     if (q === 'high') {
       this.particles.budget = 420;
       if (this.plateGlow) this.plates.filters = [this.plateGlow];
@@ -236,6 +242,8 @@ export class GameScene {
     this.placeWheel(this.wheelFocused && L.orientation === 'portrait', false);
     this.lightning.resize(width, height);
     this.particles.resize(width, height);
+    // dust hangs in the lamp light over the wheel
+    this.dust.place(new Rectangle(L.wheel.cx - L.wheel.r * 2.4, L.play.y, L.wheel.r * 4.8, L.wheel.r * 2.6));
     this.banner.position.set(width / 2, L.orientation === 'portrait' ? L.play.y + L.play.h * 0.42 : L.wheel.cy + L.wheel.r * 0.12);
   }
 
@@ -421,14 +429,19 @@ export class GameScene {
     }
     const L = this.layout;
     const scale = Math.min(1, (L.width * 0.88) / BANNER_W, (L.play.h * 0.5) / BANNER_H);
-    const tier = this.banner.show(amount, stake, scale, result, () => sfx.play('tick'));
-    const t = await tier;
+    // A big win escalates while it counts: each tier it passes lands with coins, a shake and a
+    // fanfare, and the room dims so the banner owns the screen.
+    const t = await this.banner.show(amount, stake, scale, result, {
+      onTick: () => sfx.play('tick'),
+      onTier: (reached) => {
+        if (reached === 'big') this.lightning.dim(true);
+        sfx.play('bigwin');
+        this.particles.shower(reached === 'big' ? 40 : reached === 'mega' ? 60 : 90);
+        this.shake(reached === 'big' ? 8 : 14);
+      },
+    });
     if (t === 'win') sfx.play('win');
-    else {
-      sfx.play('bigwin');
-      this.particles.shower(t === 'big' ? 40 : t === 'mega' ? 80 : 140);
-      this.shake(10);
-    }
+    else gsap.delayedCall(1.4, () => this.lightning.dim(false));
     const c = this.banner.position;
     this.particles.burst(c.x, c.y, { kind: 'coin', count: t === 'win' ? 18 : 40, speed: 520, gravity: 1100, up: true });
     return t;

@@ -204,6 +204,10 @@ button:disabled { cursor: default; }
           mask: radial-gradient(circle, transparent 0 71%, #000 72%);
 }
 .chip span { position: relative; }
+/* classic look: the tray shows the same rendered chips that land on the table */
+.chip-rendered { background-size: 500% 100%; background-repeat: no-repeat; background-color: transparent; }
+.chip-rendered::before { content: none; }
+.chip-rendered span { visibility: hidden; }
 .chip:disabled { filter: saturate(0.55) brightness(0.62); }
 .chip:not(:disabled):active { transform: translateY(2px) scale(0.96); }
 .chip.selected {

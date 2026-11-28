@@ -1,6 +1,6 @@
 // Screen-space juice: lightning bolts, flash, dimmer and a pooled particle system for
 // shards, sparks and coins. Everything is pooled or short-lived; nothing allocates per frame.
-import { Container, FillGradient, Graphics, Particle, ParticleContainer, Rectangle, type Texture } from 'pixi.js';
+import { Container, FillGradient, Graphics, MeshRope, Particle, ParticleContainer, Point, Rectangle, Texture } from 'pixi.js';
 import gsap from 'gsap';
 import { PALETTE } from '../constants';
 import type { GameTextures } from './textures';
@@ -150,31 +150,127 @@ export class Lightning extends Container {
     gsap.to(this.dimmer, { alpha: on ? 0.55 : 0, duration: on ? 0.3 : 0.5, ease: 'power2.out' });
   }
 
-  /** A jagged bolt to (x, y), drawn once and faded out. It leaves from `from`, else from above. */
+  /**
+   * A jagged bolt to (x, y) that fades out. It leaves from `from`, else from above.
+   * Each bolt is two textured ropes, a wide tinted glow and a thin white core, both additive, so
+   * the edges are soft and the ends taper. A faint leader flickers along another path first.
+   */
   strike(x: number, y: number, intensity = 1, from?: { x: number; y: number }) {
     const sx = from ? from.x : x + (Math.random() - 0.5) * this.w * 0.35;
     const sy = from ? from.y : -10;
-    const pts = bolt(sx, sy, x, y, 7);
-    const glow = new Graphics();
-    const core = new Graphics();
-    glow.poly(pts, false).stroke({ width: 10 * intensity, color: PALETTE.shard, alpha: 0.35, join: 'round', cap: 'round' });
-    core.poly(pts, false).stroke({ width: 2.5 * intensity, color: 0xffffff, alpha: 1, join: 'round', cap: 'round' });
-    // one forked branch
+    const leader = this.rope(bolt(sx, sy, x, y, 5), 3, 0xffffff, 0.4);
+    gsap.to(leader, { alpha: 0, duration: 0.09, onComplete: () => leader.destroy() });
+    gsap.delayedCall(0.06, () => this.discharge(sx, sy, x, y, intensity, from !== undefined));
+  }
+
+  private discharge(sx: number, sy: number, x: number, y: number, intensity: number, kick: boolean) {
+    const pts = bolt(sx, sy, x, y, 6);
     const mid = Math.floor(pts.length / 4) * 2;
-    const branch = bolt(pts[mid], pts[mid + 1], pts[mid] + (Math.random() - 0.5) * 160, pts[mid + 1] + 80 + Math.random() * 80, 4);
-    core.poly(branch, false).stroke({ width: 1.4, color: 0xffffff, alpha: 0.8, join: 'round' });
-    glow.blendMode = 'add';
-    core.blendMode = 'add';
-    this.addChildAt(glow, 0);
-    this.addChildAt(core, 1);
-    const tl = gsap.timeline({ onComplete: () => { glow.destroy(); core.destroy(); } });
-    tl.fromTo([glow, core], { alpha: 1 }, { alpha: 0.2, duration: 0.05, repeat: 1, yoyo: true })
-      .to([glow, core], { alpha: 0, duration: 0.28, ease: 'power2.in' });
+    const fork = bolt(pts[mid], pts[mid + 1], pts[mid] + (Math.random() - 0.5) * 160, pts[mid + 1] + 80 + Math.random() * 80, 4);
+    const parts = [
+      this.rope(pts, 30 * intensity, PALETTE.shard, 0.42),
+      this.rope(pts, 5 * intensity, 0xffffff, 1),
+      this.rope(fork, 12, PALETTE.shard, 0.3),
+      this.rope(fork, 2.5, 0xffffff, 0.8),
+    ];
+    const tl = gsap.timeline({ onComplete: () => parts.forEach((p) => p.destroy()) });
+    tl.to(parts, { alpha: 0.25, duration: 0.05, repeat: 1, yoyo: true }).to(parts, { alpha: 0, duration: 0.3, ease: 'power2.in' });
     gsap.fromTo(this.flash, { alpha: 0.22 * intensity }, { alpha: 0, duration: 0.3, ease: 'power2.out', overwrite: true });
-    if (from && this.flare.parent) {
+    if (kick && this.flare.parent) {
       // the source kicks with every discharge
       const s = this.flareScale;
       gsap.fromTo(this.flare.scale, { x: 1.5 * s * intensity, y: 1.5 * s * intensity }, { x: 0.8 * s, y: 0.8 * s, duration: 0.3, ease: 'power3.out', overwrite: true });
+    }
+  }
+
+  /** One additive rope along a flat [x, y, ...] path. A bolt never moves, so it is built once. */
+  private rope(path: number[], width: number, tint: number, alpha: number): MeshRope {
+    const points: Point[] = [];
+    for (let i = 0; i < path.length; i += 2) points.push(new Point(path[i], path[i + 1]));
+    const rope = new MeshRope({ texture: boltTexture(), points, width });
+    rope.autoUpdate = false; // the per-frame update would also reset the width to the texture's height
+    rope.tint = tint;
+    rope.alpha = alpha;
+    rope.blendMode = 'add';
+    this.addChildAt(rope, 0);
+    return rope;
+  }
+}
+
+let boltStrip: Texture | null = null;
+/** The strip every bolt is cut from: bright down the middle, soft at the sides, tapered at the ends. */
+function boltTexture(): Texture {
+  if (boltStrip) return boltStrip;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 32;
+  const ctx = canvas.getContext('2d')!;
+  const across = ctx.createLinearGradient(0, 0, 0, 32);
+  across.addColorStop(0, 'rgba(255,255,255,0)');
+  across.addColorStop(0.5, 'rgba(255,255,255,1)');
+  across.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = across;
+  ctx.fillRect(0, 0, 128, 32);
+  const along = ctx.createLinearGradient(0, 0, 128, 0);
+  along.addColorStop(0, 'rgba(0,0,0,0.2)');
+  along.addColorStop(0.12, 'rgba(0,0,0,1)');
+  along.addColorStop(0.85, 'rgba(0,0,0,1)');
+  along.addColorStop(1, 'rgba(0,0,0,0.1)');
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = along;
+  ctx.fillRect(0, 0, 128, 32);
+  boltStrip = Texture.from(canvas);
+  return boltStrip;
+}
+
+/**
+ * Dust in the light: a few dozen specks drifting where the lamp falls. One ParticleContainer,
+ * created once, nothing allocated afterwards.
+ */
+export class Dust extends Container {
+  private pc: ParticleContainer<Particle>;
+  private motes: { p: Particle; vx: number; vy: number; phase: number; base: number }[] = [];
+  private area = new Rectangle(0, 0, 1, 1);
+
+  constructor(texture: Texture, count = 46) {
+    super();
+    this.pc = new ParticleContainer<Particle>({
+      texture,
+      boundsArea: this.area,
+      dynamicProperties: { position: true, color: true },
+    });
+    this.pc.blendMode = 'add';
+    for (let i = 0; i < count; i++) {
+      const p = new Particle({ texture, anchorX: 0.5, anchorY: 0.5, tint: 0xfff4dc });
+      const size = 0.08 + Math.random() * 0.16;
+      p.scaleX = size;
+      p.scaleY = size;
+      this.pc.addParticle(p);
+      this.motes.push({ p, vx: 3 + Math.random() * 7, vy: -(2 + Math.random() * 5), phase: Math.random() * 6.28, base: 0.1 + Math.random() * 0.3 });
+    }
+    this.addChild(this.pc);
+    this.eventMode = 'none';
+  }
+
+  /** Scatter the motes over `area`; they wrap around its edges from then on. */
+  place(area: Rectangle) {
+    this.area = area;
+    this.pc.boundsArea = area;
+    for (const m of this.motes) {
+      m.p.x = area.x + Math.random() * area.width;
+      m.p.y = area.y + Math.random() * area.height;
+    }
+  }
+
+  update(dt: number) {
+    const a = this.area;
+    for (const m of this.motes) {
+      m.phase += dt * 0.9;
+      m.p.x += m.vx * dt;
+      m.p.y += m.vy * dt;
+      if (m.p.x > a.x + a.width) m.p.x = a.x;
+      if (m.p.y < a.y) m.p.y = a.y + a.height;
+      m.p.alpha = m.base * (0.55 + 0.45 * Math.sin(m.phase)); // a slow twinkle as it turns in the light
     }
   }
 }

@@ -2,8 +2,8 @@
 // the table for each orientation and the floor. Each comes in two sizes: phones and Lite mode
 // take the half-size set, which is less than half the download and a quarter of the GPU memory.
 // Only the URLs live in this module; an image is fetched when its loader is called.
-import { Assets, type Texture } from 'pixi.js';
-import { THEME } from '../constants';
+import { Assets, Rectangle, Texture } from 'pixi.js';
+import { CHIP_VALUES, THEME, type ChipValue } from '../constants';
 import crystalBase from '../../assets/wheel/base.webp';
 import crystalBaseSm from '../../assets/wheel/base-sm.webp';
 import crystalRotor from '../../assets/wheel/rotor.webp';
@@ -22,6 +22,7 @@ import tablePort from '../../assets/classic/table-port.webp';
 import tablePortSm from '../../assets/classic/table-port-sm.webp';
 import floorUrl from '../../assets/classic/floor.webp';
 import floorSmUrl from '../../assets/classic/floor-sm.webp';
+import chipsUrl from '../../assets/classic/chips.webp';
 import classic from '../../assets/classic/layout.json';
 
 /** Framing of a render: full-size pixel dimensions, where the wheel axis sits, and scale. */
@@ -85,5 +86,19 @@ export async function loadWheelTextures(small: boolean): Promise<WheelTextures> 
 
 export const loadTableTexture = (orientation: 'landscape' | 'portrait', small: boolean) =>
   Assets.load<Texture>(orientation === 'landscape' ? (small ? tableLandSm : tableLand) : (small ? tablePortSm : tablePort));
+
+/** The rendered chip strip, for the DOM tray as well. Null for the crystal look, which draws its chips. */
+export const CHIP_STRIP_URL: string | null = isClassic ? chipsUrl : null;
+
+/** One texture per chip value, cut from the rendered strip (same order as CHIP_VALUES). */
+export async function loadChipTextures(): Promise<Record<ChipValue, Texture>> {
+  const [strip]: Texture[] = Object.values(await Assets.load([{ src: chipsUrl, data: { autoGenerateMipmaps: true } }]));
+  const size = strip.source.height;
+  const chips = {} as Record<ChipValue, Texture>;
+  CHIP_VALUES.forEach((value, i) => {
+    chips[value] = new Texture({ source: strip.source, frame: new Rectangle(i * size, 0, size, size) });
+  });
+  return chips;
+}
 
 export const loadFloorTexture = (small: boolean) => Assets.load<Texture>(small ? floorSmUrl : floorUrl);

@@ -1,6 +1,7 @@
 // Presentational UI: no store access here, so every piece renders in Storybook from props alone.
 import { useEffect, useReducer, useRef } from 'react';
 import { CHIP_COLORS, CHIP_VALUES, LIMITS, type ChipValue, colorOf } from '../game/constants';
+import { CHIP_STRIP_URL } from '../game/scene/art';
 import type { Phase } from '../game/store';
 import type { HistoryEntry, Strike } from '../game/protocol';
 
@@ -227,8 +228,12 @@ export function ChipRack({ selected, onSelect, disabled }: ChipRackProps) {
             aria-label={`Chip ${v}`}
             title={`Chip ${v} (key ${i + 1})`}
             disabled={disabled}
-            className={`chip${selected === v ? ' selected' : ''}`}
-            style={{ ['--chip' as string]: hex(c.face), ['--chip-edge' as string]: hex(c.edge), ['--chip-text' as string]: hex(c.text) }}
+            className={`chip${selected === v ? ' selected' : ''}${CHIP_STRIP_URL ? ' chip-rendered' : ''}`}
+            style={{
+              ['--chip' as string]: hex(c.face), ['--chip-edge' as string]: hex(c.edge), ['--chip-text' as string]: hex(c.text),
+              // the rendered strip holds the chips side by side, in CHIP_VALUES order
+              ...(CHIP_STRIP_URL && { backgroundImage: `url(${CHIP_STRIP_URL})`, backgroundPosition: `${(i / (CHIP_VALUES.length - 1)) * 100}% 0` }),
+            }}
             onClick={() => onSelect(v)}
           >
             <span>{v < 1 ? '½' : v}</span>

@@ -12,7 +12,15 @@ export const tierFor = (amount: number, stake: number): Tier => {
   return x >= WIN_TIERS.epic ? 'epic' : x >= WIN_TIERS.mega ? 'mega' : x >= WIN_TIERS.big ? 'big' : 'win';
 };
 const TITLES: Record<Tier, string> = { win: 'You win', big: 'Big win', mega: 'Mega win', epic: 'Epic win' };
-const COUNT_MS: Record<Tier, number> = { win: 1100, big: 2600, mega: 3600, epic: 4600 };
+const COUNT_MS: Record<Tier, number> = { win: 1100, big: 2600, mega: 4200, epic: 5800 };
+const RANK: Record<Tier, number> = { win: 0, big: 1, mega: 2, epic: 3 };
+
+export interface WinHooks {
+  /** Fires about 24 times during the count, for the tick sound. */
+  onTick?: () => void;
+  /** Fires when the count enters a big-win tier, including the first one. */
+  onTier?: (tier: Tier) => void;
+}
 
 export const describeNumber = (n: number) =>
   n === 0 ? 'Zero' : `${colorOf(n) === 'red' ? 'Red' : 'Black'} ${n % 2 ? 'odd' : 'even'}`;
@@ -98,10 +106,15 @@ export class WinBanner extends Container {
     this.desc.position.set(x0 + tileW + gap, 0);
   }
 
-  show(amount: number, stake: number, scale: number, result: number, onTick?: () => void): Promise<Tier> {
-    const tier = tierFor(amount, stake);
-    this.title.text = TITLES[tier];
-    this.title.style.fill = tier === 'win' ? PALETTE.quartz : PALETTE.shard;
+  /**
+   * Count a win up. A big win escalates as it counts: the title starts at "Big win" and becomes
+   * "Mega win" and "Epic win" when the counter passes each threshold. Resolves with the final tier.
+   */
+  show(amount: number, stake: number, scale: number, result: number, hooks: WinHooks = {}): Promise<Tier> {
+    const final = tierFor(amount, stake);
+    let shown: Tier = 'win';
+    this.title.text = TITLES.win;
+    this.title.style.fill = final === 'win' ? PALETTE.quartz : PALETTE.shard;
     this.setResult(result);
     this.counter.v = 0;
     this.amount.text = '0.00';
@@ -111,21 +124,31 @@ export class WinBanner extends Container {
     gsap.killTweensOf(this);
     gsap.to(this, { alpha: 1, duration: 0.2 });
     gsap.fromTo(this.scale, { x: scale * 0.6, y: scale * 0.6 }, { x: scale, y: scale, duration: 0.45, ease: 'back.out(2.2)' });
+    const enter = (tier: Tier) => {
+      if (RANK[tier] <= RANK[shown]) return;
+      shown = tier;
+      this.title.text = TITLES[tier];
+      gsap.fromTo(this.title.scale, { x: 1.7, y: 1.7 }, { x: 1, y: 1, duration: 0.45, ease: 'back.out(2.5)', overwrite: true });
+      hooks.onTier?.(tier);
+    };
+    if (final !== 'win') enter('big'); // a big win is announced as one from the first frame
     return new Promise((resolve) => {
       let last = -1;
       this.tween = gsap.to(this.counter, {
         v: amount,
-        duration: COUNT_MS[tier] / 1000,
-        ease: tier === 'win' ? 'power2.out' : 'power1.in',
+        duration: COUNT_MS[final] / 1000,
+        ease: final === 'win' ? 'power2.out' : 'power1.in',
         onUpdate: () => {
-          this.amount.text = this.counter.v.toFixed(2);
-          const step = Math.floor(this.counter.v / Math.max(1, amount / 24));
-          if (step !== last) { last = step; onTick?.(); }
+          const v = this.counter.v;
+          this.amount.text = v.toFixed(2);
+          if (final !== 'win') enter(tierFor(v, stake));
+          const step = Math.floor(v / Math.max(1, amount / 24));
+          if (step !== last) { last = step; hooks.onTick?.(); }
         },
         onComplete: () => {
           this.amount.text = amount.toFixed(2);
           gsap.fromTo(this.amount.scale, { x: 1.25, y: 1.25 }, { x: 1, y: 1, duration: 0.4, ease: 'back.out(3)' });
-          resolve(tier);
+          resolve(final);
         },
       });
     });

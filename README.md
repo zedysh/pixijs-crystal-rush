@@ -48,9 +48,10 @@ React (DOM chrome) ──▶ Redux Toolkit store ◀── GameController ◀─
 | Wheel | `src/game/scene/Wheel.ts`, `blender/` | Three Blender renders (base, rotor, turret) composited in 2D: the top-down rotor is squashed by the camera tilt and spun, the ball is simulated in polar coordinates and depth-sorted against the turret. If the renders are slow to arrive, a vector wheel starts the game and is swapped out. |
 | Table | `src/game/scene/Table.ts`, `layout.ts`, `art.ts` | The cloth is one rendered sprite per orientation (perspective on desktop, top-down on phones). Blender exports every bet spot's corners as seen by the render camera (`layout.json`), so each spot is a quad with a polygon hit area that sits on the print to the pixel. The same table can be drawn with Graphics instead: that is the fallback on very short screens and the whole crystal theme. |
 | Art pipeline | `blender/classic_build.py`, `classic_render.py`, `scripts/process-classic-renders.py` | One script builds the scene, one renders the passes and the spot layout, one crops, compresses and writes the metadata the game reads. Re-skinning the game is a re-render, not a rewrite. |
-| Strikes | `src/game/scene/Effects.ts` | The crystal on the wheel gathers light, then throws midpoint-displacement lightning at each number. Shards and sparks come from a pooled `ParticleContainer` (one atlas, one draw call). |
+| Strikes | `src/game/scene/Effects.ts` | The crystal on the wheel gathers light, then throws midpoint-displacement lightning at each number. Every bolt is two additive `MeshRope`s cut from one small gradient strip (a wide tinted glow and a thin white core), so the edges are soft and the ends taper; a faint leader flickers first. Shards and sparks come from a pooled `ParticleContainer` (one atlas, one draw call), and in HD a second one drifts dust through the lamp light. |
 | Plates | `Table.addPlate` | Hexagon crystals with `FillGradient`, `BitmapText` multipliers, `GlowFilter` in HD mode; struck bets tuck into the cell corner. |
-| Win | `src/game/scene/WinBanner.ts` | Spine coin (official `spine-pixi-v8` runtime), tiered count-up (win / big / mega / epic), winning number with colour and parity, tap to skip, coin shower. |
+| Win | `src/game/scene/WinBanner.ts` | Spine coin (official `spine-pixi-v8` runtime) and a count-up that escalates: a big win starts as "Big win" and is renamed "Mega" and "Epic" as the counter passes each threshold, each step with its own coin shower, shake and fanfare while the room dims. Winning number with colour and parity, tap to skip. |
+| Chips | `blender/chips.py`, `art.ts` | The five chips are one rendered strip (32 KB). The same image is cut into Pixi textures for the stacks and used as a CSS sprite for the tray, so the chip you pick is the chip that lands. If it fails to load, the vector chips stay. |
 | Audio | `src/game/audio.ts` | Chip sounds from one audio sprite, everything else synthesised with Web Audio, both through a generated-impulse reverb. A quiet pad opens up while the crystal strikes. |
 | Themes | `THEME` in `constants.ts` | Classic (mahogany, green felt, copper) is the default. `?theme=crystal` reskins every material from one token object and draws the table in code, with its own wheel renders. |
 | Stories | `src/stories/` | Every chrome component, plus a live PixiJS wheel story you can spin from Controls. |
@@ -100,7 +101,8 @@ European single-zero wheel. Payouts: struck straight-up = multiplier:1, unstruck
 ## Assets and licences
 
 - **Wheel, table, floor:** modelled and rendered for this project in Blender (Cycles), all geometry and materials procedural, no third-party models or textures. `blender/classic_build.py` + `classic_render.py` make the default look, `wheel_build.py` + `wheel_render.py` the crystal wheel. The print on the cloth and wheel is set in Arial and Trebuchet MS from the machine that rendered it.
-- **Chips, particles, plates:** generated at runtime from vector code. Fonts: Unbounded and Hanken Grotesk (OFL, via Fontsource).
+- **Chips:** modelled and rendered for this project by `blender/chips.py`, labels set in Unbounded (OFL, a copy is in `blender/fonts/`). The crystal theme draws its chips in code.
+- **Particles, plates, lightning:** generated at runtime from vector code. Fonts: Unbounded and Hanken Grotesk (OFL, via Fontsource).
 - **Chip sounds:** Kenney "Casino Audio" (CC0), packed into one sprite by `scripts/build-audio-sprite.py`. All other sound is synthesised in code.
 - **Spine:** the coin skeleton and animation are Esoteric Software's official runtime example (`spine-runtimes/examples/coin`), re-skinned with original crystal art. Spine runtimes and examples are covered by the Spine Runtimes License; shipping a product with them needs a Spine Editor licence.
 
@@ -111,4 +113,5 @@ European single-zero wheel. Payouts: struck straight-up = multiplier:1, unstruck
 - Playwright visual tests per game state (Storybook stories as fixtures).
 - Racetrack and neighbour bets, splits and corners, bet history panel.
 - KTX2/Basis textures for the renders on low-memory phones.
-- Rendered chips and a ball with a baked reflection, to match the table.
+- A rendered ball with a baked reflection, and a specular sweep on the rotor as it turns.
+- Produced music stems and sound effects in place of the synthesised ones.
