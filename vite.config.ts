@@ -9,17 +9,36 @@ import react from '@vitejs/plugin-react';
 const groups = [
   { name: 'spine', test: /node_modules[\\/]@esotericsoftware/ },
   { name: 'gsap', test: /node_modules[\\/]gsap/ },
-  { name: 'ui', test: /node_modules[\\/](react|react-dom|react-redux|redux|@reduxjs|immer|scheduler|reselect|redux-thunk|use-sync-external-store)[\\/]/ },
+  {
+    name: 'ui',
+    test: /node_modules[\\/](react|react-dom|react-redux|redux|@reduxjs|immer|scheduler|reselect|redux-thunk|use-sync-external-store)[\\/]/,
+  },
 ];
 
-/** The WebGL back end is imported at runtime by app.init(); preloading it removes that round trip. */
-const preloadWebGL = (): Plugin => ({
-  name: 'preload-webgl-backend',
-  transformIndexHtml(_html, ctx) {
-    const files = Object.keys(ctx.bundle ?? {}).filter((f) => /(WebGLRenderer|RenderTargetSystem|getTexelRangeRects)-[\w-]+\.js$/.test(f));
-    return files.map((f) => ({ tag: 'link', attrs: { rel: 'modulepreload', href: `/${f}`, crossorigin: true }, injectTo: 'head' as const }));
-  },
-});
+/**
+ * The WebGL back end is imported at runtime by app.init(); preloading it removes that round trip.
+ * Links are written under the configured base, so the game also works from a sub-path
+ * (`vite build --base=/games/casino/<slug>/play/`), as it does on deme.codes.
+ */
+const preloadWebGL = (): Plugin => {
+  let base = '/';
+  return {
+    name: 'preload-webgl-backend',
+    configResolved(config) {
+      base = config.base;
+    },
+    transformIndexHtml(_html, ctx) {
+      const files = Object.keys(ctx.bundle ?? {}).filter((f) =>
+        /(WebGLRenderer|RenderTargetSystem|getTexelRangeRects)-[\w-]+\.js$/.test(f),
+      );
+      return files.map((f) => ({
+        tag: 'link',
+        attrs: { rel: 'modulepreload', href: `${base}${f}`, crossorigin: true },
+        injectTo: 'head' as const,
+      }));
+    },
+  };
+};
 
 export default defineConfig({
   plugins: [react(), preloadWebGL()],
