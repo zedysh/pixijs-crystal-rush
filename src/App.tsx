@@ -25,7 +25,7 @@ export default function App() {
     void scene.init(store.getState().game.quality).then(() => {
       if (cancelled) return;
       if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
-        (window as unknown as { __crystal: unknown }).__crystal = { scene, store };
+        (window as unknown as { __crystal: unknown }).__crystal = { scene, store, controller };
       }
       controller.attach(scene);
       controller.start();
