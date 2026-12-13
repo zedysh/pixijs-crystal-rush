@@ -31,7 +31,23 @@ npm run storybook           # component library on http://localhost:6006
 | `npm run build` | Type-check and production build (a static site) |
 | `npm run build-storybook` | Static Storybook |
 
-URL options: `?bet=6` shortens the betting window to 6 s; `?server=ws://…` connects to a WebSocket server; `?theme=crystal` swaps the skin; `?noauto` turns the quality governor off; `?debug` exposes `window.__crystal` (scene + store).
+URL options: `?bet=6` shortens the betting window to 6 s; `?server=ws://…` connects to a WebSocket server; `?theme=crystal` swaps the skin; `?noauto` turns the quality governor off; `?debug` opens the debug panel (see below) and exposes `window.__crystal` (scene, store, controller); `?spector` adds Spector.js.
+
+## Debug tools
+
+Add `?debug` to any URL, local or live (https://www.deme.codes/games/casino/crystal-rush/play?debug). A panel opens on the right:
+
+| | |
+| --- | --- |
+| **Stats** | Frame rate (and the worst frame), frame time with a graph, CPU time inside `renderer.render`, and per frame: draw calls, triangles, shader and texture binds, render-target switches, texture and buffer uploads. Then GPU textures and their estimated memory, scene size (objects, how many are drawn, by kind), interactive objects, renderer, resolution, GPU and JS heap. |
+| **Time** | Pause, step one frame, slow motion. Moves the Pixi ticker, the shared ticker and GSAP together. |
+| **Draw** | Boxes over everything that draws, coloured by kind (sprite, text, graphics, mesh, particles, Spine), and every hit area in red, perspective included. Renderer resolution, to see what fill rate costs. |
+| **Inspect** | The scene graph and the texture list (biggest first) in the console; the frame saved as a PNG; the game's own state. |
+| **Spector.js** | `?spector` starts [Spector.js](https://spector.babylonjs.com) before PixiJS creates its WebGL context; "Capture one frame" lists every GL call with its state, shader source, textures and the framebuffer after each draw. |
+| **PixiJS DevTools** | The page registers with the [PixiJS DevTools](https://chromewebstore.google.com/detail/pixijs-devtools/aamddddknhcagpehecnhphigffljadon) extension: scene tree, live properties, textures and render instructions in a Chrome DevTools tab. |
+| **Game** | Quality (HD/Lite) and a log of the game state. |
+
+Draw calls are counted by wrapping the WebGL context's draw methods (PixiJS v8 has no counter), so they include everything: the batcher, filters, masks, render textures and Spine. None of it is in the bundle a player downloads: `src/debug` loads with a dynamic import only when the URL asks for it.
 
 ## Documentation
 
