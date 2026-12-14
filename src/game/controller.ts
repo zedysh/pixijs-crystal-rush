@@ -8,6 +8,9 @@ import { sfx } from './audio';
 import { celebrates } from './winTier';
 import type { GameScene } from '../scene/GameScene';
 
+/** Below this, a spin would be a blur: the ball just lands. */
+const MIN_SPIN_MS = 1200;
+
 /** See the file header. */
 export class GameController {
   private transport: Transport | null = null;
@@ -19,6 +22,17 @@ export class GameController {
   private lastSentKey = '';
   private unsubscribe: (() => void) | null = null;
   private lastTick = -1;
+  /** The newest round the server has opened, as messages arrive (the queue may lag behind it). */
+  private latestRound = 0;
+
+  /**
+   * A step belongs to the past when its round is older than the newest one, or when nobody can see
+   * it (a hidden tab). Such steps update the store and the table at once, with no animation, so a
+   * tab that comes back joins the current round instead of replaying every round it missed.
+   */
+  private missed(roundId: number) {
+    return document.hidden || roundId < this.latestRound;
+  }
 
   /** Connect a built scene: show the current bets and keep bets, quality and sound in step with the store from now on. */
   attach(scene: GameScene) {
@@ -163,6 +177,7 @@ export class GameController {
         // Convert to the client clock on arrival, not when the queue gets to it.
         this.clockOffset = Date.now() - m.serverTime;
         const closesAt = m.closesAt + this.clockOffset;
+        this.latestRound = Math.max(this.latestRound, m.roundId);
         this.enqueue(() => {
           this.lastSentKey = '';
           this.lastTick = -1;
@@ -176,23 +191,30 @@ export class GameController {
         this.enqueue(() => {
           this.scene?.setBettingOpen(false);
           store.dispatch(actions.betsClosed({ balance: m.balance, stake: m.stake }));
-          sfx.play('close');
+          if (!this.missed(m.roundId)) sfx.play('close');
         });
         return;
       case 'STRIKES':
         this.enqueue(async () => {
           store.dispatch(actions.strikesShown(m.strikes));
-          await this.scene?.playStrikes(m.strikes, (shown) => store.dispatch(actions.strikeRevealed(shown)));
+          const reveal = (shown: number) => store.dispatch(actions.strikeRevealed(shown));
+          if (this.missed(m.roundId)) this.scene?.showStrikesNow(m.strikes, reveal);
+          else await this.scene?.playStrikes(m.strikes, reveal);
         });
         return;
-      case 'SPIN':
+      case 'SPIN': {
+        // The ball lands when the server says, counted from arrival, however late the queue gets to it.
+        const landsAt = Date.now() + m.spinMs;
         this.enqueue(async () => {
           store.dispatch(actions.spinning());
-          await this.scene?.spin(m.number, m.spinMs);
+          const left = landsAt - Date.now();
+          if (this.missed(m.roundId) || left < MIN_SPIN_MS) this.scene?.landNow(m.number);
+          else await this.scene?.spin(m.number, left);
           store.dispatch(actions.resultShown(m.number));
         });
         return;
-      case 'SETTLE':
+      }
+      case 'SETTLE': {
         this.enqueue(() => {
           const g = store.getState().game;
           const mult = g.strikes.find((s) => s.number === m.number)?.mult;
@@ -211,9 +233,10 @@ export class GameController {
           // A return at or below the stake gets no banner and no fanfare (see winTier.ts).
           const celebrate = celebrates(m.payout, m.stake) ? m.payout : 0;
           // Not awaited: a long count-up must never eat into the next betting window.
-          void this.scene?.payout(celebrate, m.stake, winning, m.number);
+          void this.scene?.payout(celebrate, m.stake, winning, m.number, this.missed(m.roundId));
         });
         return;
+      }
     }
   }
 }

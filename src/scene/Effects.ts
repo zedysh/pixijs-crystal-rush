@@ -111,6 +111,15 @@ export class Particles extends Container {
   }
 
   /** Move every live particle by `dt` seconds and return the finished ones to the pool. */
+  /** Drop every live particle at once (they are pooled, not destroyed). */
+  clear() {
+    for (const l of this.live) {
+      l.p.alpha = 0;
+      this.pool.push(l.p);
+    }
+    this.live.length = 0;
+  }
+
   update(dt: number) {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const l = this.live[i];
@@ -196,6 +205,19 @@ export class Lightning extends Container {
   release() {
     gsap.killTweensOf([this.flare, this.flare.scale]);
     gsap.to(this.flare, { alpha: 0, duration: 0.6, ease: 'power2.out' });
+  }
+
+  /** Remove every bolt in flight and put out the flash and the flare, without fading. */
+  clear() {
+    for (const child of [...this.children]) {
+      if (child instanceof MeshRope) {
+        gsap.killTweensOf(child);
+        child.destroy();
+      }
+    }
+    gsap.killTweensOf([this.flash, this.flare, this.flare.scale]);
+    this.flash.alpha = 0;
+    this.flare.alpha = 0;
   }
 
   /** Darken or restore everything under this layer, so strikes and big wins read against the table. */

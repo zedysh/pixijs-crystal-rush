@@ -220,8 +220,16 @@ export class GameScene {
 
   private onVisibility = () => {
     // Don't burn battery in a hidden tab; the round clock lives on the server anyway.
-    if (document.hidden) this.app.ticker.stop();
-    else this.app.ticker.start();
+    if (document.hidden) {
+      this.app.ticker.stop();
+      return;
+    }
+    // Bolts, flashes and shards that were mid-flight when the tab hid belong to a moment that has
+    // passed: drop them rather than let them play out late over whatever comes next.
+    this.lightning.clear();
+    this.lightning.dimmer.alpha = 0;
+    this.particles.clear();
+    this.app.ticker.start();
   };
 
   private resolutionFor(q: 'high' | 'low') {
@@ -379,6 +387,26 @@ export class GameScene {
     this.lightning.dim(false);
   }
 
+  /**
+   * The strikes without the show, for a round the player was not watching (a hidden tab) or that is
+   * already over: plates on the table and markers on the wheel, no lightning or sound.
+   */
+  showStrikesNow(strikes: Strike[], onReveal?: (shown: number) => void) {
+    this.strikes = strikes;
+    this.wheel.setStrikes(strikes);
+    strikes.forEach((s, i) => {
+      this.table.addPlate(s, false);
+      this.wheel.revealMarker(i);
+    });
+    onReveal?.(strikes.length);
+  }
+
+  /** The ball at rest on `number` and the result on the table, with no spin: the instant version of `spin`. */
+  landNow(number: number) {
+    this.wheel.settleOn(number);
+    this.table.showResult(number);
+  }
+
   /** Spin the ball so it lands on `number` after `spinMs`, then mark the result on the table. Resolves when it has landed. */
   async spin(number: number, spinMs: number) {
     if (this.layout.orientation === 'portrait') {
@@ -399,11 +427,13 @@ export class GameScene {
   }
 
   /**
-   * Collect the losing chips and, when `amount` is above zero, run the win banner. `amount` is 0 for a return that is not celebrated.
+   * Collect the losing chips and, when `amount` is above zero, run the win banner. `amount` is 0 for a return that is not celebrated;
+   * `quiet` skips the banner and the sounds, for a round the player missed.
    * Resolves with the final tier, or null when there was nothing to celebrate.
    */
-  async payout(amount: Cents, stake: Cents, winningKeys: Set<string>, result: number): Promise<Tier | null> {
+  async payout(amount: Cents, stake: Cents, winningKeys: Set<string>, result: number, quiet = false): Promise<Tier | null> {
     this.table.resolveChips(winningKeys);
+    if (quiet) return null; // a round the player missed: settle the chips, no banner or sound
     if (stake > 0) gsap.delayedCall(0.25, () => sfx.play(winningKeys.size ? 'collect' : 'sweep'));
     if (this.wheelFocused) {
       this.wheelFocused = false;

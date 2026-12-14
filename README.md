@@ -84,7 +84,7 @@ blender/        the wheel, table, floor and chip models and render scripts
 ```
 
 - **Server-authoritative.** `src/engine/server.ts` owns the clock, wallets, RNG (crypto, rejection-sampled), strikes and payouts. The client only sends bet snapshots (`PLACE_BETS`) and renders what it is told: `ROUND_OPEN → BETS_CLOSED → STRIKES → SPIN → SETTLE`. The same class runs behind a real WebSocket server and inside a Web Worker, so the static Vercel build behaves exactly like the live one.
-- **One message queue.** `GameController` queues presentation steps so a spin never starts before the strike sequence ends, and converts server time to client time on arrival.
+- **One message queue.** `GameController` queues presentation steps so a spin never starts before the strike sequence ends, and converts server time to client time on arrival. Rounds the player did not see (a hidden tab, or a queue that fell behind) are applied at once, without animation, so a returning tab joins the current round instead of replaying the ones it missed; a late spin is shortened so the ball still lands at the server's time.
 - **Redux for state, Pixi for frames.** Bets, phase, balance and history live in Redux; per-frame animation never goes through it. The controller pushes bet changes to the scene, which diffs them into chip stacks.
 - **Wall-clock animation.** The ball's flight is driven by `performance.now()`, so it lands on the server's number at the server's time even when frames drop.
 - **Money is whole cents** from the engine to the store; it becomes a decimal only when printed.
