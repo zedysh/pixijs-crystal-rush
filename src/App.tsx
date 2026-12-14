@@ -8,6 +8,7 @@ import { sfx } from './game/audio';
 import { BetControls, ChipRack, History, InfoDialog, LuckyNumbers, Notice, Plate, ResultTile, StatusPill, TopBar } from './ui/components';
 import { DEBUG_TOOLS, SPECTOR, listenForDebugKey } from './debug/flags';
 import { READY_MARK } from './debug/loading';
+import { DevDebugButton } from './debug/DevDebugButton';
 
 export default function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -98,6 +99,7 @@ export default function App() {
   return (
     <div className={`app phase-${g.phase}`}>
       <div className="stage" ref={host} />
+      {import.meta.env.DEV && <DevDebugButton />}
       <TopBar
         balance={shownBalance}
         roundId={g.roundId}
