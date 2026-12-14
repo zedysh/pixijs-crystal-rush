@@ -47,17 +47,32 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
       installBitmapFont();
       host.current?.appendChild(app.canvas);
       wheel = new Wheel();
-      wheel.position.set(size / 2, size / 2);
-      wheel.scale.set((size / 2 - 8) / Wheel.DESIGN_RADIUS);
       app.stage.addChild(wheel);
+      // Fit what is actually drawn, not the design radius: the Blender render of the bowl and rim,
+      // and the multiplier labels outside the track, reach past it. The canvas keeps the width
+      // from Controls and takes the height the wheel needs.
+      const fit = (w: Wheel) => {
+        const b = w.getLocalBounds();
+        const pad = 10;
+        const scale = (size - pad * 2) / b.width;
+        const height = Math.ceil(b.height * scale + pad * 2);
+        app.renderer.resize(size, height);
+        w.scale.set(scale);
+        w.position.set(size / 2 - (b.x + b.width / 2) * scale, height / 2 - (b.y + b.height / 2) * scale);
+      };
       const live = wheel;
       app.ticker.add(() => live.update());
       wheelRef.current = wheel;
       // the vector wheel is on screen at once; the Blender renders replace it when they arrive
-      loadWheelTextures(false)
-        .then((tex) => wheel?.useRenders(tex))
-        .catch(() => undefined);
       applyStrikes(wheel, strikesRef.current);
+      fit(wheel);
+      loadWheelTextures(false)
+        .then((tex) => {
+          if (!wheel) return;
+          wheel.useRenders(tex);
+          fit(wheel);
+        })
+        .catch(() => undefined);
     })();
     return () => {
       void ready.then(() => app.destroy({ removeView: true, releaseGlobalResources: true }, { children: true }));
@@ -70,7 +85,7 @@ function WheelStage({ number, spinMs, strikes, size }: Args) {
 
   return (
     <div>
-      <div ref={host} style={{ width: size, height: size }} />
+      <div ref={host} style={{ width: size }} />
       <button
         className="ctl"
         style={{ marginTop: 12 }}
