@@ -35,11 +35,11 @@ URL options: `?bet=6` shortens the betting window to 6 s; `?server=ws://…` con
 
 ## Debug tools
 
-Add `?debug` to any URL, local or live (https://www.deme.codes/games/casino/crystal-rush/play?debug). A panel opens on the right:
+Add `?debug` to any URL, local or live (https://www.deme.codes/games/casino/crystal-rush/play?debug), or press the debug key, <kbd>`</kbd> (left of 1), on any page: it reloads with `?debug`. Once the tools are on, the same key hides and shows every debug panel; they keep measuring while hidden. `?debug=hidden` loads them out of sight, ready for the key. A panel opens on the right:
 
 | | |
 | --- | --- |
-| **Stats** | Frame rate (and the worst frame), frame time with a graph, CPU time inside `renderer.render`, and per frame: draw calls, triangles, shader and texture binds, render-target switches, texture and buffer uploads. Then GPU textures and their estimated memory, scene size (objects, how many are drawn, by kind), interactive objects, renderer, resolution, GPU and JS heap. |
+| **Stats** | Frame rate (and the worst frame), frame time with a graph, CPU time inside `renderer.render`, and per frame: draw calls, triangles, shader and texture binds, render-target switches, texture and buffer uploads. Then GPU textures and their estimated memory, scene size (objects, how many are drawn, by kind), interactive objects, renderer, resolution, GPU and JS heap. Loading: time from navigation to playable and to DOM ready, JS and other bytes downloaded (compressed; textures load in PixiJS's worker, so they are under GPU textures), and long main-thread tasks over 50 ms. |
 | **Time** | Pause, step one frame, slow motion. Moves the Pixi ticker, the shared ticker and GSAP together. |
 | **Draw** | Boxes over everything that draws, coloured by kind (sprite, text, graphics, mesh, particles, Spine), and every hit area in red, perspective included. Renderer resolution, to see what fill rate costs. |
 | **Inspect** | The scene graph and the texture list (biggest first) in the console; the frame saved as a PNG; the game's own state. |

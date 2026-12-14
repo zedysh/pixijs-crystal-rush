@@ -1,6 +1,7 @@
 import type { Application, WebGLRenderer } from 'pixi.js';
 import type { GpuCounters } from './counters';
 import { countScene, managedTextures, textureBytes, type SceneCounts } from './inspect';
+import { LoadStats } from './loading';
 
 const SAMPLES = 120;
 const GRAPH_W = 298;
@@ -16,6 +17,8 @@ function gpuName(gl: WebGL2RenderingContext | undefined) {
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 const mb = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
+const kb = (bytes: number) => (bytes >= 1048576 ? mb(bytes) : `${Math.round(bytes / 1024)} KB`);
+const ms = (v: number | null) => (v === null ? 'n/a' : `${Math.round(v).toLocaleString('en-US')} ms`);
 
 /**
  * The live numbers: frame rate and frame time with a graph, then what the GPU was asked to do
@@ -33,6 +36,7 @@ export class StatsHud {
   private lastText = 0;
   private scene: SceneCounts | null = null;
   private readonly gpu: string;
+  private readonly load = new LoadStats();
 
   constructor(
     private readonly app: Application,
@@ -65,6 +69,10 @@ export class StatsHud {
       ['renderer', 'Renderer'],
       ['gpu', 'GPU'],
       ['heap', 'JS heap'],
+      ['ready', 'Playable · DOM ready'],
+      ['js', 'JS downloaded (files)'],
+      ['download', 'HTML, CSS, fonts, sound'],
+      ['longtasks', 'Long tasks > 50 ms (total)'],
     ] as const) {
       const dt = document.createElement('dt');
       dt.textContent = title;
@@ -173,10 +181,16 @@ export class StatsHud {
     this.set('gpu', this.gpu);
     const memory = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     this.set('heap', memory ? mb(memory.usedJSHeapSize) : 'n/a (Chrome only)');
+    const load = this.load.read();
+    this.set('ready', `${ms(load.readyMs)} · ${ms(load.domContentLoadedMs)}`);
+    this.set('js', `${kb(load.bytes.js)} (${load.jsFiles})${load.partial ? ' + cached' : ''}`);
+    this.set('download', kb(load.bytes.other));
+    this.set('longtasks', this.load.longTasksSupported ? `${load.longTasks} (${ms(load.longTaskMs)})` : 'n/a (Chrome only)');
   }
 
   destroy() {
     this.app.ticker.remove(this.tick);
+    this.load.destroy();
     this.element.remove();
   }
 }

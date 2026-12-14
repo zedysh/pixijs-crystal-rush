@@ -7,7 +7,7 @@ import { logScene, logTextures } from './inspect';
 import { BoundsOverlay } from './overlay';
 import { StatsHud } from './hud';
 import { spector } from './spector';
-import { SPECTOR } from './flags';
+import { DEBUG_START_HIDDEN, SPECTOR, isDebugKey } from './flags';
 import STYLES from './debug.css?inline';
 
 export interface DebugOptions {
@@ -16,6 +16,17 @@ export interface DebugOptions {
   /** Adds the game's own controls (quality, forced results…) in a folder of its own. */
   extra?: (folder: GUI) => void;
 }
+
+/** What `attachDebug` hands back: a way to show or hide every debug panel, and to remove them. */
+export interface DebugHandle {
+  readonly visible: boolean;
+  setVisible(visible: boolean): void;
+  toggle(): void;
+  destroy(): void;
+}
+
+/** On <html> while the panels are hidden; any of the game's own debug UI can hide with it in CSS. */
+export const HIDDEN_CLASS = 'pixi-debug-hidden';
 
 /**
  * The debug tools, attached after the scene is up. Loaded with a dynamic import only when the URL
@@ -29,8 +40,11 @@ export interface DebugOptions {
  *  - Inspect: the scene graph and the texture list in the console; save the frame as a PNG.
  *  - Spector.js: capture one frame's GL calls (or reload with it on).
  *  - PixiJS DevTools: the Chrome extension's scene tree, properties and textures.
+ *  - Load: time to playable, bytes downloaded by kind, long main-thread tasks.
+ *
+ * The debug key (`) shows and hides everything; the panels keep measuring while hidden.
  */
-export function attachDebug(app: Application, options: DebugOptions) {
+export function attachDebug(app: Application, options: DebugOptions): DebugHandle {
   const style = document.createElement('style');
   style.textContent = STYLES;
   document.head.append(style);
@@ -39,7 +53,7 @@ export function attachDebug(app: Application, options: DebugOptions) {
   const overlay = new BoundsOverlay(app);
   const hud = new StatsHud(app, counters, () => overlay.graphics);
 
-  const gui = new GUI({ title: `${options.title} · PixiJS debug`, width: 330 });
+  const gui = new GUI({ title: `${options.title} · PixiJS debug · \` hides`, width: 330 });
   gui.domElement.classList.add('pixi-debug');
   if (window.innerWidth < 700) gui.close();
   const stats = gui.addFolder('Stats');
@@ -141,14 +155,40 @@ export function attachDebug(app: Application, options: DebugOptions) {
 
   if (options.extra) options.extra(gui.addFolder('Game'));
 
+  // Show / hide: the debug key, or the button. Hidden panels still measure, so the numbers are
+  // ready the moment they come back.
+  let visible = true;
+  const setVisible = (v: boolean) => {
+    visible = v;
+    document.documentElement.classList.toggle(HIDDEN_CLASS, !v);
+    overlay.graphics.visible = v; // the bounds and hit-area boxes go with the panel
+  };
+  gui.add({ hide: () => setVisible(false) }, 'hide').name('Hide all debug panels ( ` )');
+  const onKey = (e: KeyboardEvent) => {
+    if (!isDebugKey(e)) return;
+    e.preventDefault();
+    setVisible(!visible);
+  };
+  window.addEventListener('keydown', onKey);
+  setVisible(!DEBUG_START_HIDDEN);
+
   const api = { app, counters, overlay, gui, renderer: app.renderer as WebGLRenderer };
   (window as unknown as { __pixiDebug: unknown }).__pixiDebug = api;
 
-  return () => {
-    hud.destroy();
-    overlay.destroy();
-    counters.destroy();
-    gui.destroy();
-    style.remove();
+  return {
+    get visible() {
+      return visible;
+    },
+    setVisible,
+    toggle: () => setVisible(!visible),
+    destroy: () => {
+      window.removeEventListener('keydown', onKey);
+      document.documentElement.classList.remove(HIDDEN_CLASS);
+      hud.destroy();
+      overlay.destroy();
+      counters.destroy();
+      gui.destroy();
+      style.remove();
+    },
   };
 }

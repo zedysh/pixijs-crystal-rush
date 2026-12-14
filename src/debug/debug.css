@@ -70,3 +70,9 @@
   border: 1.5px solid var(--c);
   vertical-align: -1px;
 }
+
+/* The debug key (`) hides every debug panel; they keep measuring underneath. */
+.pixi-debug-hidden .lil-gui.pixi-debug,
+.pixi-debug-hidden .debug {
+  display: none;
+}
